@@ -1,0 +1,6 @@
+{
+  "name": "মাহফিল ফান্ড কালেকশন — Mahfil Fund Collection",
+  "description": "মোবাইল-ফ্রেন্ডলি মাহফিলের টাকা কালেকশন ও গুগল শিট এন্ট্রি অ্যাপ। গ্রাম ও আদায়কারী অনুযায়ী লাইভ হিসাব রাখুন।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

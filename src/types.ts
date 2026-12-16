@@ -1,0 +1,45 @@
+export const PRESET_VILLAGES = [
+  'খারুয়া মুকুন্দ',
+  'কালাইরপাড়',
+  'ছয়বাড়িয়া',
+  'গফরগাঁও',
+] as const;
+
+export const QUICK_AMOUNTS = [100, 200, 500, 1000, 2000, 5000] as const;
+
+export interface DonationEntry {
+  localId: string;
+  rowNumber?: number; // 1-indexed Google Sheet row number when backed up
+  id: string;
+  dateTime: string;
+  donorName: string;
+  village: string;
+  amount: number;
+  collector: string;
+  note: string;
+  paid: boolean;
+  syncedToSheet: boolean;
+}
+
+export interface SheetConfig {
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  sheetName: string;
+  sheetId: number; // numeric gid for batchUpdate row deletion
+  spreadsheetUrl: string;
+}
+
+export interface DonationFormValues {
+  donorName: string;
+  village: string;
+  amount: number;
+  collector: string;
+  note: string;
+}
+
+export interface GroupSummary {
+  label: string;
+  totalAmount: number;
+  entryCount: number;
+  percentage: number;
+}
