@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { User } from 'firebase/auth';
 import {
-  PlusCircle,
-  List,
-  PieChart,
+  HandCoins,
+  Home,
+  BarChart3,
   LogOut,
   CheckCircle2,
   AlertCircle,
@@ -15,7 +15,8 @@ import {
   Clock,
   Check,
   ChevronRight,
-  Receipt,
+  ReceiptText,
+  Sparkles,
   ArrowUpRight,
   ArrowDownRight,
   AlertTriangle,
@@ -142,7 +143,7 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isSessionUnlocked());
 
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('collection');
-  const [mobileTab, setMobileTab] = useState<MobileTab>('donation');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('list');
   const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>('list');
 
   const [entries, setEntries] = useState<DonationEntry[]>(() => loadLocalEntries());
@@ -852,6 +853,8 @@ export default function App() {
       <SignedOutLanding
         onUnlock={() => {
           setSessionUnlocked(true);
+          setWorkspaceMode('collection');
+          setMobileTab('list');
           setIsUnlocked(true);
         }}
       />
@@ -863,16 +866,21 @@ export default function App() {
 
   return (
     <div className="min-h-dvh pb-[76px] lg:pb-12">
-      {/* Royal Sapphire & Midnight Indigo Header */}
-      <header className="sticky top-0 z-30 bg-brand-gradient text-white border-b border-white/10 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.55)]">
+      {/* Frosted White Glassy Header */}
+      <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/75 text-slate-900 border-b border-slate-200/80 shadow-[0_4px_24px_-8px_rgba(15,23,42,0.08)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-13 lg:h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Title */}
-          <span className="font-display text-lg lg:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
-            Mahfil 2026
-          </span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="w-7 h-7 lg:w-8 lg:h-8 rounded-xl bg-brand-gradient text-white flex items-center justify-center shadow-xs shrink-0">
+              <Sparkles className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-sky-200" aria-hidden="true" />
+            </span>
+            <span className="font-display text-lg lg:text-xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
+              Mahfil 2026
+            </span>
+          </div>
 
           {/* Zone 2: Clean Single-line Desktop Navigation */}
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-blue-100/85">
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600">
             <button
               type="button"
               onClick={() => {
@@ -881,8 +889,8 @@ export default function App() {
               }}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 workspaceMode === 'collection' && desktopRightTab === 'list'
-                  ? 'text-white font-bold underline decoration-sky-400 decoration-2 underline-offset-8'
-                  : 'hover:text-white'
+                  ? 'text-blue-700 font-bold underline decoration-blue-600 decoration-2 underline-offset-8'
+                  : 'hover:text-slate-950'
               }`}
             >
               চাঁদার তালিকা
@@ -895,8 +903,8 @@ export default function App() {
               }}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 workspaceMode === 'expense' && desktopRightTab === 'list'
-                  ? 'text-white font-bold underline decoration-rose-400 decoration-2 underline-offset-8'
-                  : 'hover:text-white'
+                  ? 'text-rose-600 font-bold underline decoration-rose-500 decoration-2 underline-offset-8'
+                  : 'hover:text-slate-950'
               }`}
             >
               খরচের তালিকা
@@ -906,8 +914,8 @@ export default function App() {
               onClick={() => setDesktopRightTab('summary')}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 desktopRightTab === 'summary'
-                  ? 'text-white font-bold underline decoration-amber-300 decoration-2 underline-offset-8'
-                  : 'hover:text-white'
+                  ? 'text-indigo-700 font-bold underline decoration-amber-500 decoration-2 underline-offset-8'
+                  : 'hover:text-slate-950'
               }`}
             >
               সম্পূর্ণ হিসাব
@@ -915,7 +923,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleLockApp}
-              className="py-1 whitespace-nowrap shrink-0 text-blue-200/80 hover:text-white transition-colors cursor-pointer"
+              className="py-1 whitespace-nowrap shrink-0 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
             >
               লক করুন
             </button>
@@ -926,9 +934,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsBackupModalOpen(true)}
-              className="h-9 lg:h-10 px-3.5 lg:px-4 rounded-xl bg-white hover:bg-blue-50 active:scale-[0.98] text-slate-900 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-9 lg:h-10 px-3.5 lg:px-4 rounded-xl bg-brand-gradient hover:opacity-95 active:scale-[0.98] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
               <span>
                 {stats.unsyncedCount > 0
                   ? `Sheet ব্যাকআপ (${stats.unsyncedCount})`
@@ -982,8 +990,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Mobile Compact Live Balance Card on Entry Tabs */}
-        {(mobileTab === 'donation' || mobileTab === 'expense') && (
+        {/* Mobile Compact Live Balance Card */}
+        {(mobileTab === 'list' || mobileTab === 'donation' || mobileTab === 'expense') && (
           <button
             type="button"
             onClick={() => setMobileTab('summary')}
@@ -1165,7 +1173,7 @@ export default function App() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <ReceiptText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>মাহফিল খরচ ({expenses.length})</span>
             </button>
           </div>
@@ -1405,12 +1413,32 @@ export default function App() {
         </div>
       </main>
 
-      {/* Colored Royal Sapphire Mobile Bottom Navigation Bar */}
+      {/* Frosted White Glassy Mobile Bottom Navigation Bar */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-brand-gradient text-white border-t border-white/15 shadow-[0_-6px_24px_-8px_rgba(15,23,42,0.5)] pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/82 backdrop-blur-xl supports-[backdrop-filter]:bg-white/75 text-slate-700 border-t border-slate-200/80 shadow-[0_-8px_28px_-10px_rgba(15,23,42,0.12)] pb-safe"
       >
-        <div className="grid grid-cols-4 h-[58px] items-center px-1.5 gap-1">
+        <div className="grid grid-cols-4 h-[58px] items-center px-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setWorkspaceMode('collection');
+              setMobileTab('list');
+            }}
+            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+              mobileTab === 'list'
+                ? 'bg-brand-gradient text-white font-bold shadow-[0_6px_14px_-4px_rgba(37,99,235,0.45)]'
+                : 'text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            <Home
+              className="w-[18px] h-[18px]"
+              strokeWidth={mobileTab === 'list' ? 2.3 : 1.9}
+              aria-hidden="true"
+            />
+            <span className="text-[11px] leading-none">হোম</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -1419,11 +1447,15 @@ export default function App() {
             }}
             className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
               mobileTab === 'donation'
-                ? 'bg-sky-500 text-white font-bold shadow-sm'
-                : 'text-blue-100/75 hover:text-white font-medium'
+                ? 'bg-collection-gradient text-white font-bold shadow-[0_6px_14px_-4px_rgba(2,132,199,0.45)]'
+                : 'text-slate-500 hover:text-blue-700 font-medium'
             }`}
           >
-            <PlusCircle className="w-[18px] h-[18px]" aria-hidden="true" />
+            <HandCoins
+              className="w-[18px] h-[18px]"
+              strokeWidth={mobileTab === 'donation' ? 2.3 : 1.9}
+              aria-hidden="true"
+            />
             <span className="text-[11px] leading-none">চাঁদা</span>
           </button>
 
@@ -1435,25 +1467,16 @@ export default function App() {
             }}
             className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
               mobileTab === 'expense'
-                ? 'bg-rose-500 text-white font-bold shadow-sm'
-                : 'text-blue-100/75 hover:text-white font-medium'
+                ? 'bg-expense-gradient text-white font-bold shadow-[0_6px_14px_-4px_rgba(225,29,72,0.45)]'
+                : 'text-slate-500 hover:text-rose-600 font-medium'
             }`}
           >
-            <Receipt className="w-[18px] h-[18px]" aria-hidden="true" />
+            <ReceiptText
+              className="w-[18px] h-[18px]"
+              strokeWidth={mobileTab === 'expense' ? 2.3 : 1.9}
+              aria-hidden="true"
+            />
             <span className="text-[11px] leading-none">খরচ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileTab('list')}
-            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
-              mobileTab === 'list'
-                ? 'bg-white text-slate-900 font-bold shadow-sm'
-                : 'text-blue-100/75 hover:text-white font-medium'
-            }`}
-          >
-            <List className="w-[18px] h-[18px]" aria-hidden="true" />
-            <span className="text-[11px] leading-none">তালিকা</span>
           </button>
 
           <button
@@ -1461,11 +1484,15 @@ export default function App() {
             onClick={() => setMobileTab('summary')}
             className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
               mobileTab === 'summary'
-                ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
-                : 'text-blue-100/75 hover:text-white font-medium'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold shadow-[0_6px_14px_-4px_rgba(245,158,11,0.45)]'
+                : 'text-slate-500 hover:text-amber-600 font-medium'
             }`}
           >
-            <PieChart className="w-[18px] h-[18px]" aria-hidden="true" />
+            <BarChart3
+              className="w-[18px] h-[18px]"
+              strokeWidth={mobileTab === 'summary' ? 2.3 : 1.9}
+              aria-hidden="true"
+            />
             <span className="text-[11px] leading-none">হিসাব</span>
           </button>
         </div>
