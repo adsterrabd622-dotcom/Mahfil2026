@@ -22,6 +22,9 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
     (PRESET_VILLAGES as readonly string[]).includes(entry.village) ? '' : entry.village
   );
   const [amountInput, setAmountInput] = useState(String(entry.amount));
+  const [workAmountInput, setWorkAmountInput] = useState(
+    entry.workAmount ? String(entry.workAmount) : ''
+  );
   const [collector, setCollector] = useState(entry.collector);
   const [note, setNote] = useState(entry.note);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +32,7 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
 
   const finalVillage = customVillage.trim() || village.trim();
   const finalAmount = parseAmount(amountInput);
+  const finalWorkAmount = parseAmount(workAmountInput);
 
   const handleReviewStep = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +45,7 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
       setError('গ্রাম নির্বাচন বা টাইপ করুন।');
       return;
     }
-    if (finalAmount <= 0) {
+    if (finalAmount <= 0 && finalWorkAmount <= 0) {
       setError('সঠিক টাকার পরিমাণ লিখুন।');
       return;
     }
@@ -56,6 +60,7 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
       donorName: donorName.trim(),
       village: finalVillage,
       amount: finalAmount,
+      workAmount: finalWorkAmount,
       collector: finalCollector,
       note: note.trim(),
     });
@@ -166,6 +171,23 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
+                <label htmlFor="edit-work-amount" className="block text-sm font-semibold text-stone-800">
+                  কাজের টাকা (ঐচ্ছিক)
+                </label>
+                <input
+                  id="edit-work-amount"
+                  type="text"
+                  inputMode="numeric"
+                  value={workAmountInput}
+                  onChange={(e) =>
+                    setWorkAmountInput(normalizeDigits(e.target.value).replace(/[^0-9]/g, ''))
+                  }
+                  placeholder="0"
+                  className="w-full min-h-[46px] px-3.5 py-2 text-base font-num font-bold rounded-xl border border-stone-300 focus:outline-none focus:border-emerald-700"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
                 <label htmlFor="edit-collector" className="block text-sm font-semibold text-stone-800">
                   আদায়কারী
                 </label>
@@ -230,6 +252,12 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
                 <span className="text-stone-500">টাকার পরিমাণ:</span>
                 <span className="font-num font-bold text-emerald-800">{formatTaka(finalAmount)}</span>
               </div>
+              {finalWorkAmount > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-stone-500">কাজের টাকা:</span>
+                  <span className="font-num font-bold text-stone-900">{formatTaka(finalWorkAmount)}</span>
+                </div>
+              )}
               <div className="flex justify-between gap-2">
                 <span className="text-stone-500">আদায়কারী:</span>
                 <span className="font-semibold text-stone-900">{finalCollector}</span>

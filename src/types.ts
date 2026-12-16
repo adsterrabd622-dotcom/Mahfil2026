@@ -15,6 +15,7 @@ export interface DonationEntry {
   donorName: string;
   village: string;
   amount: number;
+  workAmount: number;
   collector: string;
   note: string;
   paid: boolean;
@@ -33,6 +34,7 @@ export interface DonationFormValues {
   donorName: string;
   village: string;
   amount: number;
+  workAmount: number;
   collector: string;
   note: string;
 }

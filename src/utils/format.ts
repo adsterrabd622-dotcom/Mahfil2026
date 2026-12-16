@@ -70,7 +70,17 @@ export function buildGroupSummaries(
 }
 
 export function exportDonationsToCsv(entries: DonationEntry[], fileTitle: string): void {
-  const headers = ['ক্রমিক', 'তারিখ ও সময়', 'দাতার নাম', 'গ্রাম', 'টাকার পরিমাণ', 'আদায়কারী', 'মন্তব্য', 'অবস্থা'];
+  const headers = [
+    'ক্রমিক',
+    'তারিখ ও সময়',
+    'দাতার নাম',
+    'গ্রাম',
+    'টাকার পরিমাণ',
+    'কাজের টাকা',
+    'আদায়কারী',
+    'মন্তব্য',
+    'অবস্থা',
+  ];
   const escapeCsv = (val: string | number) => {
     const str = String(val ?? '');
     if (/[",\n]/.test(str)) {
@@ -88,6 +98,7 @@ export function exportDonationsToCsv(entries: DonationEntry[], fileTitle: string
         e.donorName,
         e.village,
         e.amount,
+        e.workAmount || 0,
         e.collector,
         e.note,
         e.paid ? 'টাকা প্রদান করেছেন' : 'বাকি',
@@ -113,7 +124,10 @@ export function exportDonationsToCsv(entries: DonationEntry[], fileTitle: string
 
 export function exportDonationsToJson(entries: DonationEntry[], fileTitle: string): void {
   const totalAmount = entries.reduce((sum, e) => sum + e.amount, 0);
+  const totalWorkAmount = entries.reduce((sum, e) => sum + (e.workAmount || 0), 0);
   const paidEntries = entries.filter((e) => e.paid);
+  const paidAmount = paidEntries.reduce((sum, e) => sum + e.amount, 0);
+
   const payload = {
     exportedAt: new Date().toISOString(),
     title: fileTitle,
@@ -121,7 +135,8 @@ export function exportDonationsToJson(entries: DonationEntry[], fileTitle: strin
       totalDonors: entries.length,
       paidDonors: paidEntries.length,
       totalAmount,
-      paidAmount: paidEntries.reduce((sum, e) => sum + e.amount, 0),
+      paidAmount,
+      totalWorkAmount,
     },
     entries,
   };

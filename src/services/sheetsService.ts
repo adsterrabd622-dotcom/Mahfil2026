@@ -12,6 +12,7 @@ export const SHEET_HEADERS = [
   'আদায়কারী',
   'মন্তব্য',
   'অবস্থা',
+  'কাজের টাকা',
 ];
 
 export class SheetsAuthError extends Error {
@@ -115,7 +116,7 @@ export async function createMahfilSpreadsheet(
   );
 
   const firstSheet = created.sheets[0].properties;
-  const headerRange = encodeURIComponent(`${escapeSheetTitle(firstSheet.title)}!A1:H1`);
+  const headerRange = encodeURIComponent(`${escapeSheetTitle(firstSheet.title)}!A1:I1`);
 
   await sheetsFetch(
     `${SHEETS_API_BASE}/${created.spreadsheetId}/values/${headerRange}?valueInputOption=USER_ENTERED`,
@@ -143,7 +144,7 @@ export async function createMahfilSpreadsheet(
                   startRowIndex: 0,
                   endRowIndex: 1,
                   startColumnIndex: 0,
-                  endColumnIndex: 8,
+                  endColumnIndex: 9,
                 },
                 cell: {
                   userEnteredFormat: {
@@ -165,7 +166,7 @@ export async function createMahfilSpreadsheet(
                   sheetId: firstSheet.sheetId,
                   dimension: 'COLUMNS',
                   startIndex: 0,
-                  endIndex: 8,
+                  endIndex: 9,
                 },
               },
             },
@@ -217,7 +218,7 @@ export async function connectExistingSpreadsheet(
   }
 
   const firstSheet = meta.sheets[0].properties;
-  const headerCheckRange = encodeURIComponent(`${escapeSheetTitle(firstSheet.title)}!A1:H1`);
+  const headerCheckRange = encodeURIComponent(`${escapeSheetTitle(firstSheet.title)}!A1:I1`);
   const existingHeader = await sheetsFetch<{ values?: string[][] }>(
     `${SHEETS_API_BASE}/${spreadsheetId}/values/${headerCheckRange}`,
     accessToken
@@ -247,7 +248,7 @@ export async function fetchDonations(
   accessToken: string,
   config: SheetConfig
 ): Promise<DonationEntry[]> {
-  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A2:H`);
+  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A2:I`);
   const data = await sheetsFetch<{ values?: string[][] }>(
     `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${range}`,
     accessToken
@@ -262,6 +263,7 @@ export async function fetchDonations(
     const amount = parseAmount(row[4] || '0');
     const collector = (row[5] || '').trim();
     const statusText = (row[7] || '').trim();
+    const workAmount = parseAmount(row[8] || '0');
 
     if (!donorName && !village && amount <= 0 && !collector) {
       return;
@@ -282,6 +284,7 @@ export async function fetchDonations(
       donorName: donorName || 'নামবিহীন দাতা',
       village: village || 'অনির্ধারিত',
       amount,
+      workAmount,
       collector: collector || 'কমেটি',
       note: (row[6] || '').trim(),
       paid: isPaid,
@@ -306,9 +309,10 @@ export async function appendDonationEntry(
     entry.collector.trim(),
     entry.note.trim(),
     entry.paid ? 'টাকা প্রদান করেছেন' : 'বাকি',
+    entry.workAmount || 0,
   ];
 
-  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A:H`);
+  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A:I`);
   const result = await sheetsFetch<{
     updates?: { updatedRange?: string };
   }>(
@@ -346,9 +350,10 @@ export async function appendDonationsBatch(
     entry.collector.trim(),
     entry.note.trim(),
     entry.paid ? 'টাকা প্রদান করেছেন' : 'বাকি',
+    entry.workAmount || 0,
   ]);
 
-  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A:H`);
+  const range = encodeURIComponent(`${escapeSheetTitle(config.sheetName)}!A:I`);
   const result = await sheetsFetch<{
     updates?: { updatedRange?: string };
   }>(
@@ -378,7 +383,7 @@ export async function updateDonationRow(
   if (!entry.rowNumber) return;
 
   const range = encodeURIComponent(
-    `${escapeSheetTitle(config.sheetName)}!A${entry.rowNumber}:H${entry.rowNumber}`
+    `${escapeSheetTitle(config.sheetName)}!A${entry.rowNumber}:I${entry.rowNumber}`
   );
 
   await sheetsFetch(
@@ -397,6 +402,7 @@ export async function updateDonationRow(
             entry.collector.trim(),
             entry.note.trim(),
             entry.paid ? 'টাকা প্রদান করেছেন' : 'বাকি',
+            entry.workAmount || 0,
           ],
         ],
       }),

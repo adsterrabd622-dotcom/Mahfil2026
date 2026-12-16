@@ -267,6 +267,14 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                         আদায়কারী:{' '}
                         <strong className="font-medium text-stone-800">{entry.collector}</strong>
                       </span>
+                      {entry.workAmount > 0 && (
+                        <>
+                          <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
+                          <span className="font-medium text-stone-800">
+                            কাজের টাকা: <strong className="font-num">{formatTaka(entry.workAmount)}</strong>
+                          </span>
+                        </>
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-stone-500">
                       <span>{entry.dateTime || 'তারিখ নেই'}</span>
@@ -389,6 +397,11 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                       >
                         {formatTaka(entry.amount)}
                       </button>
+                      {entry.workAmount > 0 && (
+                        <div className="text-[11px] font-num text-stone-500 mt-0.5">
+                          কাজ: {formatTaka(entry.workAmount)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
                       <button

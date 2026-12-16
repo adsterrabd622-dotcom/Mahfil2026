@@ -28,6 +28,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
     return saved && !(PRESET_VILLAGES as readonly string[]).includes(saved) ? saved : '';
   });
   const [amountInput, setAmountInput] = useState('');
+  const [workAmountInput, setWorkAmountInput] = useState('');
   const [collector, setCollector] = useState<string>(() => {
     return localStorage.getItem(COLLECTOR_STORAGE_KEY) || defaultCollector;
   });
@@ -63,6 +64,12 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
     setValidationError(null);
   };
 
+  const handleWorkAmountChange = (raw: string) => {
+    const cleaned = normalizeDigits(raw).replace(/[^0-9]/g, '');
+    setWorkAmountInput(cleaned);
+    setValidationError(null);
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
@@ -70,6 +77,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
     const finalDonor = donorName.trim();
     const finalVillage = customVillage.trim() || village.trim();
     const finalAmount = parseAmount(amountInput);
+    const finalWorkAmount = parseAmount(workAmountInput);
     const finalCollector = collector.trim() || 'কমেটি';
 
     if (!finalDonor) {
@@ -81,7 +89,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       setValidationError('গ্রাম সিলেক্ট করুন অথবা গ্রামের নাম লিখুন।');
       return;
     }
-    if (finalAmount <= 0) {
+    if (finalAmount <= 0 && finalWorkAmount <= 0) {
       setValidationError('সঠিক টাকার পরিমাণ লিখুন।');
       return;
     }
@@ -97,12 +105,14 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       donorName: finalDonor,
       village: finalVillage,
       amount: finalAmount,
+      workAmount: finalWorkAmount,
       collector: finalCollector,
       note: note.trim(),
     });
 
     setDonorName('');
     setAmountInput('');
+    setWorkAmountInput('');
     setNote('');
     donorInputRef.current?.focus();
   };
@@ -118,7 +128,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className="bg-white rounded-2xl border border-stone-200/90 p-3.5 sm:p-5 lg:p-6 space-y-2.5 lg:space-y-4"
+      className="bg-white rounded-2xl border border-stone-200/90 p-3.5 sm:p-5 lg:p-6 space-y-2 lg:space-y-3.5"
     >
       <div className="hidden lg:flex items-baseline justify-between gap-2">
         <h2 className="text-lg font-bold text-stone-900">নতুন চাঁদা এন্ট্রি</h2>
@@ -152,12 +162,12 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
           placeholder="যেমন: মোঃ আব্দুর রহমান"
           disabled={isSubmitting}
           autoComplete="off"
-          className="w-full h-11 lg:h-12 px-3.5 text-sm sm:text-base rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+          className="w-full h-10 sm:h-11 px-3.5 text-sm sm:text-base rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
         />
       </div>
 
       {/* Village Selection + Custom Typing */}
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <div className="flex items-baseline justify-between gap-2">
           <label htmlFor="custom-village" className="block text-xs sm:text-sm font-semibold text-stone-800">
             গ্রাম <span className="text-red-600">*</span>
@@ -167,7 +177,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2" role="group" aria-label="গ্রাম নির্বাচন করুন">
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="গ্রাম নির্বাচন করুন">
           {PRESET_VILLAGES.map((preset) => {
             const active = isPresetSelected(preset);
             return (
@@ -176,7 +186,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => handleSelectPresetVillage(preset)}
-                className={`h-10 sm:h-11 px-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap truncate ${
+                className={`h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap truncate ${
                   active
                     ? 'bg-emerald-800 border-emerald-800 text-white'
                     : 'bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100 hover:border-stone-300'
@@ -196,13 +206,13 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
           onChange={(e) => handleCustomVillageChange(e.target.value)}
           placeholder="অন্য গ্রাম হলে এখানে টাইপ করুন..."
           disabled={isSubmitting}
-          className={`w-full h-10 sm:h-11 px-3.5 text-xs sm:text-sm rounded-xl border bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors ${
+          className={`w-full h-9 sm:h-10 px-3.5 text-xs sm:text-sm rounded-xl border bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors ${
             customVillage.trim() ? 'border-emerald-700 bg-emerald-50/30' : 'border-stone-300'
           }`}
         />
       </div>
 
-      {/* Amount + Single-Row Quick Amount Buttons */}
+      {/* Amount + Quick Amount Buttons */}
       <div className="space-y-1.5">
         <label htmlFor="donation-amount" className="block text-xs sm:text-sm font-semibold text-stone-800">
           টাকার পরিমাণ <span className="text-red-600">*</span>
@@ -210,7 +220,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
         <div className="relative">
           <span
             aria-hidden="true"
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg sm:text-xl font-bold text-emerald-800 select-none"
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg font-bold text-emerald-800 select-none"
           >
             ৳
           </span>
@@ -222,7 +232,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
             onChange={(e) => handleAmountChange(e.target.value)}
             placeholder="0"
             disabled={isSubmitting}
-            className="w-full h-11 lg:h-12 pl-9 pr-4 text-xl sm:text-2xl font-bold font-num rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-300 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+            className="w-full h-10 sm:h-11 pl-9 pr-4 text-lg sm:text-xl font-bold font-num rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-300 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
           />
         </div>
 
@@ -238,7 +248,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
                   setAmountInput(String(amt));
                   setValidationError(null);
                 }}
-                className={`h-9 sm:h-10 px-1 rounded-lg text-[11px] sm:text-xs font-num font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`h-8 sm:h-9 px-1 rounded-lg text-[11px] sm:text-xs font-num font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                   isSelected
                     ? 'bg-emerald-50 border-emerald-700 text-emerald-900'
                     : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
@@ -251,7 +261,35 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
         </div>
       </div>
 
-      {/* Collector + Optional Note side-by-side to keep full form inside 1 phone screen */}
+      {/* Work Taka Amount (Optional) directly below টাকার পরিমাণ */}
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="work-amount" className="block text-xs sm:text-sm font-semibold text-stone-700">
+            কাজের টাকার পরিমাণ
+          </label>
+          <span className="text-[11px] text-stone-400">ঐচ্ছিক</span>
+        </div>
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-stone-500 select-none"
+          >
+            ৳
+          </span>
+          <input
+            id="work-amount"
+            type="text"
+            inputMode="numeric"
+            value={workAmountInput}
+            onChange={(e) => handleWorkAmountChange(e.target.value)}
+            placeholder="0 (ঐচ্ছিক)"
+            disabled={isSubmitting}
+            className="w-full h-10 px-9 pr-4 text-base font-bold font-num rounded-xl border border-stone-200 bg-stone-50/60 text-stone-900 placeholder:text-stone-400 placeholder:font-normal placeholder:text-xs focus:outline-none focus:bg-white focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+          />
+        </div>
+      </div>
+
+      {/* Collector + Optional Note side-by-side */}
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
           <label htmlFor="collector-name" className="block text-xs sm:text-sm font-semibold text-stone-800 truncate">
@@ -268,7 +306,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
             }}
             placeholder="খালি রাখলে কমেটি"
             disabled={isSubmitting}
-            className="w-full h-11 px-3 text-xs sm:text-sm rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+            className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
           />
           {uniqueCollectorSuggestions.length > 0 && (
             <datalist id="known-collectors-list">
@@ -290,7 +328,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
             onChange={(e) => setNote(e.target.value)}
             placeholder="রশিদ / নোট"
             disabled={isSubmitting}
-            className="w-full h-11 px-3 text-xs sm:text-sm rounded-xl border border-stone-200 bg-stone-50/50 text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+            className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl border border-stone-200 bg-stone-50/50 text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
           />
         </div>
       </div>
@@ -299,7 +337,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       <button
         type="submit"
         disabled={isSubmitting}
-        className="w-full h-12 px-5 rounded-xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
+        className="w-full h-11 sm:h-12 px-5 rounded-xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
       >
         {isSubmitting ? (
           <>

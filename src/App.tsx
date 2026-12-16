@@ -59,6 +59,7 @@ function loadLocalEntries(): DonationEntry[] {
     return parsed.map((item) => ({
       ...item,
       paid: Boolean(item.paid),
+      workAmount: Number(item.workAmount) || 0,
     }));
   } catch {
     return [];
@@ -255,11 +256,17 @@ export default function App() {
       donorName: values.donorName.trim(),
       village: values.village.trim(),
       amount: values.amount,
+      workAmount: values.workAmount || 0,
       collector: values.collector.trim(),
       note: values.note.trim(),
       paid: false,
       syncedToSheet: false,
     };
+
+    const toastSummary =
+      newEntry.amount > 0
+        ? formatTaka(newEntry.amount)
+        : `কাজের টাকা ${formatTaka(newEntry.workAmount)}`;
 
     // 1. Save immediately in the app
     setEntries((prev) => [newEntry, ...prev]);
@@ -275,7 +282,7 @@ export default function App() {
               : item
           )
         );
-        showToast(`${newEntry.donorName} — ${formatTaka(newEntry.amount)} সেভ ও শিটে ব্যাকআপ হয়েছে!`);
+        showToast(`${newEntry.donorName} — ${toastSummary} সেভ ও শিটে ব্যাকআপ হয়েছে!`);
       } catch (err) {
         if (err instanceof SheetsAuthError) {
           handleGoogleSessionExpired(err.message);
@@ -284,12 +291,12 @@ export default function App() {
             'অ্যাপে এন্ট্রি সেভ হয়েছে, তবে Google Sheet ব্যাকআপে সাময়িক সমস্যা হয়েছে। পরে ১ ক্লিকে ব্যাকআপ করতে পারবেন।'
           );
         }
-        showToast(`${newEntry.donorName} — ${formatTaka(newEntry.amount)} অ্যাপে সেভ হয়েছে!`);
+        showToast(`${newEntry.donorName} — ${toastSummary} অ্যাপে সেভ হয়েছে!`);
       } finally {
         setIsSubmitting(false);
       }
     } else {
-      showToast(`${newEntry.donorName} — ${formatTaka(newEntry.amount)} অ্যাপে সেভ হয়েছে!`);
+      showToast(`${newEntry.donorName} — ${toastSummary} অ্যাপে সেভ হয়েছে!`);
       setIsSubmitting(false);
     }
   };
@@ -485,6 +492,8 @@ export default function App() {
     const paidCount = entries.filter((e) => e.paid).length;
     const unpaidAmount = totalAmount - paidAmount;
     const unpaidCount = entries.length - paidCount;
+    const totalWorkAmount = entries.reduce((sum, e) => sum + (Number(e.workAmount) || 0), 0);
+    const workEntryCount = entries.filter((e) => (Number(e.workAmount) || 0) > 0).length;
     const villageCount = new Set(entries.map((e) => e.village).filter(Boolean)).size;
     const collectorCount = new Set(entries.map((e) => e.collector).filter(Boolean)).size;
     const unsyncedCount = entries.filter((e) => !e.syncedToSheet).length;
@@ -494,6 +503,8 @@ export default function App() {
       paidCount,
       unpaidAmount,
       unpaidCount,
+      totalWorkAmount,
+      workEntryCount,
       donorCount: entries.length,
       villageCount,
       collectorCount,
@@ -648,15 +659,20 @@ export default function App() {
 
         {/* Mobile Compact 1-Line Total Strip on Entry Tab (keeps form inside 1 phone screen) */}
         {mobileTab === 'entry' && (
-          <div className="lg:hidden flex items-center justify-between bg-white rounded-xl border border-stone-200/90 px-3.5 py-2">
-            <div className="flex items-baseline gap-2">
-              <span className="text-xs font-medium text-stone-500">মোট আদায়</span>
-              <span className="text-lg font-bold font-num text-emerald-800">
+          <div className="lg:hidden flex items-center justify-between gap-2 bg-white rounded-xl border border-stone-200/90 px-3.5 py-2">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <span className="text-xs font-medium text-stone-500">মোট</span>
+              <span className="text-base font-bold font-num text-emerald-800 truncate">
                 {formatTaka(stats.totalAmount)}
               </span>
+              {stats.totalWorkAmount > 0 && (
+                <span className="text-[11px] font-medium text-stone-500 truncate">
+                  · কাজ <strong className="font-num text-stone-800">{formatTaka(stats.totalWorkAmount)}</strong>
+                </span>
+              )}
             </div>
-            <span className="text-xs text-stone-600 font-medium">
-              <span className="font-num font-semibold text-stone-900">{stats.donorCount}</span> জন দাতা
+            <span className="text-xs text-stone-600 font-medium whitespace-nowrap shrink-0">
+              <span className="font-num font-semibold text-stone-900">{stats.donorCount}</span> জন
             </span>
           </div>
         )}
@@ -666,7 +682,7 @@ export default function App() {
           aria-label="মোট হিসাবের সারসংক্ষেপ"
           className={`${
             mobileTab === 'entry' ? 'hidden lg:grid' : 'grid'
-          } grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4`}
+          } grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4`}
         >
           <div className="bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
             <p className="text-xs font-medium text-stone-500">মোট আদায়</p>
@@ -702,6 +718,15 @@ export default function App() {
             </p>
             <p className="text-[11px] text-stone-600 mt-0.5">
               <span className="font-num font-semibold text-amber-800">{stats.unpaidCount}</span> জন বাকি আছে
+            </p>
+          </div>
+          <div className="col-span-2 lg:col-span-1 bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
+            <p className="text-xs font-medium text-stone-500">কাজের টাকা</p>
+            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-stone-900 truncate">
+              {formatTaka(stats.totalWorkAmount)}
+            </p>
+            <p className="text-[11px] text-stone-500 mt-0.5">
+              <span className="font-num font-semibold text-stone-800">{stats.workEntryCount}</span> জন কাজে দিয়েছেন
             </p>
           </div>
         </section>
@@ -778,7 +803,7 @@ export default function App() {
               />
             </div>
 
-            {/* Summary View + Mobile Settings */}
+            {/* Summary View + Downloads */}
             <div
               className={`space-y-5 ${
                 mobileTab === 'summary' ? 'block' : 'hidden'
@@ -807,6 +832,15 @@ export default function App() {
                   <span className="text-xs text-stone-500">
                     মোট <strong className="font-num text-stone-900">{stats.donorCount}</strong> জন দিয়েছে ·{' '}
                     <strong className="font-num text-emerald-800">{formatTaka(stats.totalAmount)}</strong>
+                    {stats.totalWorkAmount > 0 && (
+                      <>
+                        {' '}
+                        · কাজের টাকা{' '}
+                        <strong className="font-num text-stone-900">
+                          {formatTaka(stats.totalWorkAmount)}
+                        </strong>
+                      </>
+                    )}
                   </span>
                 </div>
                 <p className="text-xs text-stone-600">
