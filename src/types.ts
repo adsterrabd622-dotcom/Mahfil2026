@@ -20,6 +20,7 @@ export interface DonationEntry {
   note: string;
   paid: boolean;
   syncedToSheet: boolean;
+  createdAtMs?: number;
 }
 
 export interface SheetConfig {

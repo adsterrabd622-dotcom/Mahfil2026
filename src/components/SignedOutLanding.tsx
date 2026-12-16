@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, AlertCircle } from 'lucide-react';
-import { DEFAULT_PASSCODE, hasCustomPasscode, verifyPasscode } from '../utils/passcode';
+import { verifyPasscode } from '../utils/passcode';
 
 interface SignedOutLandingProps {
   onUnlock: () => void;
@@ -11,8 +11,6 @@ export const SignedOutLanding: React.FC<SignedOutLandingProps> = ({ onUnlock }) 
   const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
-
-  const customPassSet = hasCustomPasscode();
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,15 +101,6 @@ export const SignedOutLanding: React.FC<SignedOutLandingProps> = ({ onUnlock }) 
           >
             {isVerifying ? 'যাচাই হচ্ছে...' : 'লগইন করুন'}
           </button>
-
-          {!customPassSet && (
-            <p className="text-xs text-stone-500 text-center pt-1">
-              ডিফল্ট পাসওয়ার্ড:{' '}
-              <span className="font-num font-semibold text-stone-700">
-                {DEFAULT_PASSCODE}
-              </span>
-            </p>
-          )}
         </form>
       </div>
     </div>

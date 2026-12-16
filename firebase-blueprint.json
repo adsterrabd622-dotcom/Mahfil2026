@@ -1,0 +1,96 @@
+{
+  "entities": {
+    "Donation": {
+      "title": "Donation",
+      "description": "A single Mahfil fund collection record synced across all collector phones.",
+      "type": "object",
+      "properties": {
+        "localId": {
+          "type": "string",
+          "description": "Unique document identifier for the entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "description": "Display serial ID (e.g., M-001).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "dateTime": {
+          "type": "string",
+          "description": "Formatted entry date and time string.",
+          "maxLength": 80
+        },
+        "donorName": {
+          "type": "string",
+          "description": "Name of the donor.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "village": {
+          "type": "string",
+          "description": "Village name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Mahfil chada amount in Taka."
+        },
+        "workAmount": {
+          "type": "integer",
+          "description": "Optional work money amount in Taka."
+        },
+        "collector": {
+          "type": "string",
+          "description": "Collector name (defaults to কমেটি).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional remark or receipt note.",
+          "maxLength": 300
+        },
+        "paid": {
+          "type": "boolean",
+          "description": "Whether the donor has paid the amount."
+        },
+        "syncedToSheet": {
+          "type": "boolean",
+          "description": "Whether this entry has been backed up to Google Sheets."
+        },
+        "rowNumber": {
+          "type": "integer",
+          "description": "Optional 1-indexed Google Sheet row number when backed up."
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Epoch timestamp in milliseconds used for consistent ordering."
+        }
+      },
+      "required": [
+        "localId",
+        "id",
+        "dateTime",
+        "donorName",
+        "village",
+        "amount",
+        "workAmount",
+        "collector",
+        "note",
+        "paid",
+        "syncedToSheet",
+        "createdAtMs"
+      ]
+    }
+  },
+  "firestore": {
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Shared collection of Mahfil 2026 fund entries synced across all phones."
+    }
+  }
+}

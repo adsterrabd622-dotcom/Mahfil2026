@@ -1,0 +1,294 @@
+import { getApps, initializeApp } from 'firebase/app';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  DocumentData,
+} from 'firebase/firestore';
+import { DonationEntry } from '../types';
+
+const mahfilFirebaseConfig = {
+  apiKey: 'AIzaSyAVOdh9HGtHNSdbrn_Mn-8VVeKwbcP6Ayg',
+  authDomain: 'mahfil-79ea5.firebaseapp.com',
+  projectId: 'mahfil-79ea5',
+  storageBucket: 'mahfil-79ea5.firebasestorage.app',
+  messagingSenderId: '486131443792',
+  appId: '1:486131443792:web:eec04da881399499dec955',
+  measurementId: 'G-0TYQEXFZ9C',
+};
+
+const FIRESTORE_APP_NAME = 'mahfil-firestore';
+const DONATIONS_COLLECTION = 'donations';
+const QUERY_LIMIT = 500;
+const BATCH_CHUNK_SIZE = 400;
+
+const firestoreApp =
+  getApps().find((app) => app.name === FIRESTORE_APP_NAME) ??
+  initializeApp(mahfilFirebaseConfig, FIRESTORE_APP_NAME);
+
+export const db = getFirestore(firestoreApp);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  projectId: string;
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): Error {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const errInfo: FirestoreErrorInfo = {
+    error: rawMessage,
+    operationType,
+    path,
+    projectId: mahfilFirebaseConfig.projectId,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  return new Error(JSON.stringify(errInfo));
+}
+
+export function isPermissionDeniedError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    msg.includes('permission-denied') ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('PERMISSION_DENIED')
+  );
+}
+
+export async function testFirestoreConnection(): Promise<{
+  ok: boolean;
+  permissionDenied?: boolean;
+}> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return { ok: true };
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { ok: false, permissionDenied: true };
+    }
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn('Firestore client is currently offline.');
+    }
+    return { ok: false };
+  }
+}
+
+function clampString(val: unknown, maxLen: number, fallback = ''): string {
+  const str = typeof val === 'string' ? val.trim() : fallback;
+  return str.slice(0, maxLen);
+}
+
+function clampInt(val: unknown): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(100_000_000, Math.round(num)));
+}
+
+function sanitizeDocId(raw: string): string {
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+  return (cleaned || `m-${Date.now()}`).slice(0, 128);
+}
+
+function toFirestorePayload(entry: DonationEntry, fallbackCreatedAtMs?: number) {
+  const docId = sanitizeDocId(entry.localId);
+  const createdAtMs =
+    typeof entry.createdAtMs === 'number' && Number.isFinite(entry.createdAtMs) && entry.createdAtMs > 0
+      ? Math.round(entry.createdAtMs)
+      : fallbackCreatedAtMs || Date.now();
+
+  const payload: Record<string, unknown> = {
+    localId: docId,
+    id: clampString(entry.id, 40, 'M-001') || 'M-001',
+    dateTime: clampString(entry.dateTime, 80),
+    donorName: clampString(entry.donorName, 120) || 'নামহীন',
+    village: clampString(entry.village, 100) || 'অনির্ধারিত',
+    amount: clampInt(entry.amount),
+    workAmount: clampInt(entry.workAmount),
+    collector: clampString(entry.collector, 100) || 'কমেটি',
+    note: clampString(entry.note, 300),
+    paid: Boolean(entry.paid),
+    syncedToSheet: Boolean(entry.syncedToSheet),
+    createdAtMs,
+  };
+
+  if (typeof entry.rowNumber === 'number' && Number.isFinite(entry.rowNumber) && entry.rowNumber >= 2) {
+    payload.rowNumber = Math.round(entry.rowNumber);
+  }
+
+  return { docId, payload };
+}
+
+function fromFirestoreDoc(docId: string, data: DocumentData): DonationEntry {
+  return {
+    localId: typeof data.localId === 'string' && data.localId ? data.localId : docId,
+    id: typeof data.id === 'string' ? data.id : 'M-001',
+    dateTime: typeof data.dateTime === 'string' ? data.dateTime : '',
+    donorName: typeof data.donorName === 'string' ? data.donorName : '',
+    village: typeof data.village === 'string' ? data.village : '',
+    amount: clampInt(data.amount),
+    workAmount: clampInt(data.workAmount),
+    collector: typeof data.collector === 'string' && data.collector ? data.collector : 'কমেটি',
+    note: typeof data.note === 'string' ? data.note : '',
+    paid: Boolean(data.paid),
+    syncedToSheet: Boolean(data.syncedToSheet),
+    rowNumber:
+      typeof data.rowNumber === 'number' && Number.isFinite(data.rowNumber)
+        ? data.rowNumber
+        : undefined,
+    createdAtMs:
+      typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)
+        ? data.createdAtMs
+        : undefined,
+  };
+}
+
+export function subscribeDonations(
+  onData: (entries: DonationEntry[], fromCache: boolean) => void,
+  onError: (err: Error) => void
+): () => void {
+  const donationsQuery = query(
+    collection(db, DONATIONS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(QUERY_LIMIT)
+  );
+
+  return onSnapshot(
+    donationsQuery,
+    (snapshot) => {
+      const items = snapshot.docs.map((docSnap) =>
+        fromFirestoreDoc(docSnap.id, docSnap.data())
+      );
+      onData(items, snapshot.metadata.fromCache);
+    },
+    (error) => {
+      onError(handleFirestoreError(error, OperationType.LIST, DONATIONS_COLLECTION));
+    }
+  );
+}
+
+export async function saveDonationToFirestore(entry: DonationEntry): Promise<void> {
+  const { docId, payload } = toFirestorePayload(entry);
+  const path = `${DONATIONS_COLLECTION}/${docId}`;
+  try {
+    await setDoc(doc(db, DONATIONS_COLLECTION, docId), payload, { merge: true });
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveDonationsBatchToFirestore(entries: DonationEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+
+  const baseNow = Date.now();
+  try {
+    for (let i = 0; i < entries.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = entries.slice(i, i + BATCH_CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((entry, idx) => {
+        const fallbackTs = baseNow - (i + idx);
+        const { docId, payload } = toFirestorePayload(entry, fallbackTs);
+        batch.set(doc(db, DONATIONS_COLLECTION, docId), payload, { merge: true });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.WRITE, DONATIONS_COLLECTION);
+  }
+}
+
+export async function updateDonationFieldsInFirestore(
+  localId: string,
+  fields: Partial<
+    Pick<
+      DonationEntry,
+      | 'donorName'
+      | 'village'
+      | 'amount'
+      | 'workAmount'
+      | 'collector'
+      | 'note'
+      | 'paid'
+      | 'syncedToSheet'
+    > & { rowNumber?: number | null }
+  >,
+  fallbackEntry?: DonationEntry
+): Promise<void> {
+  const docId = sanitizeDocId(localId);
+  const path = `${DONATIONS_COLLECTION}/${docId}`;
+  const sanitized: Record<string, unknown> = {};
+
+  if (fields.donorName !== undefined) {
+    sanitized.donorName = clampString(fields.donorName, 120) || 'নামহীন';
+  }
+  if (fields.village !== undefined) {
+    sanitized.village = clampString(fields.village, 100) || 'অনির্ধারিত';
+  }
+  if (fields.amount !== undefined) {
+    sanitized.amount = clampInt(fields.amount);
+  }
+  if (fields.workAmount !== undefined) {
+    sanitized.workAmount = clampInt(fields.workAmount);
+  }
+  if (fields.collector !== undefined) {
+    sanitized.collector = clampString(fields.collector, 100) || 'কমেটি';
+  }
+  if (fields.note !== undefined) {
+    sanitized.note = clampString(fields.note, 300);
+  }
+  if (fields.paid !== undefined) {
+    sanitized.paid = Boolean(fields.paid);
+  }
+  if (fields.syncedToSheet !== undefined) {
+    sanitized.syncedToSheet = Boolean(fields.syncedToSheet);
+  }
+  if (fields.rowNumber !== undefined) {
+    sanitized.rowNumber =
+      typeof fields.rowNumber === 'number' && Number.isFinite(fields.rowNumber) && fields.rowNumber >= 2
+        ? Math.round(fields.rowNumber)
+        : null;
+  }
+
+  try {
+    await updateDoc(doc(db, DONATIONS_COLLECTION, docId), sanitized);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (fallbackEntry && (msg.includes('not-found') || msg.includes('No document to update'))) {
+      await saveDonationToFirestore(fallbackEntry);
+      return;
+    }
+    throw handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteDonationFromFirestore(localId: string): Promise<void> {
+  const docId = sanitizeDocId(localId);
+  const path = `${DONATIONS_COLLECTION}/${docId}`;
+  try {
+    await deleteDoc(doc(db, DONATIONS_COLLECTION, docId));
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

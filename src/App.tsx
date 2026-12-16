@@ -28,6 +28,15 @@ import {
   deleteDonationRow,
   SheetsAuthError,
 } from './services/sheetsService';
+import {
+  subscribeDonations,
+  saveDonationToFirestore,
+  saveDonationsBatchToFirestore,
+  updateDonationFieldsInFirestore,
+  deleteDonationFromFirestore,
+  testFirestoreConnection,
+  isPermissionDeniedError,
+} from './services/firestoreService';
 import { DonationEntry, DonationFormValues, ScannedDonationItem, SheetConfig } from './types';
 import {
   exportDonationsToCsv,
@@ -50,6 +59,7 @@ type MobileTab = 'entry' | 'list' | 'summary';
 type DesktopRightTab = 'list' | 'summary';
 
 const LOCAL_ENTRIES_KEY = 'mahfil_2026_donations_v1';
+const FIRESTORE_MIGRATED_KEY = 'mahfil_2026_firestore_migrated_v1';
 
 function loadLocalEntries(): DonationEntry[] {
   try {
@@ -126,10 +136,69 @@ export default function App() {
   const [undoPaidTarget, setUndoPaidTarget] = useState<DonationEntry | null>(null);
   const [isMutatingRow, setIsMutatingRow] = useState(false);
 
-  // Persist entries to localStorage on every change
+  // Persist entries to localStorage cache on every change
   useEffect(() => {
     saveLocalEntries(entries);
   }, [entries]);
+
+  // Real-time Firebase Firestore sync across all phones
+  useEffect(() => {
+    if (!isUnlocked) return;
+
+    let cancelled = false;
+    void testFirestoreConnection().then((res) => {
+      if (!cancelled && res.permissionDenied) {
+        setSyncError(
+          'Firebase Firestore Rules থেকে অনুমতি দেওয়া নেই। Firebase Console > Firestore Database > Rules-এ অনুমোদন দিন।'
+        );
+      }
+    });
+
+    const unsubscribe = subscribeDonations(
+      (cloudEntries, fromCache) => {
+        if (cancelled) return;
+
+        if (!fromCache) {
+          const alreadyMigrated = localStorage.getItem(FIRESTORE_MIGRATED_KEY) === '1';
+          if (!alreadyMigrated) {
+            const localExisting = loadLocalEntries();
+            const cloudIds = new Set(cloudEntries.map((item) => item.localId));
+            const missingLocal = localExisting.filter((item) => !cloudIds.has(item.localId));
+
+            localStorage.setItem(FIRESTORE_MIGRATED_KEY, '1');
+            if (missingLocal.length > 0) {
+              const nowBase = Date.now();
+              const preparedMissing = missingLocal.map((item, idx) => ({
+                ...item,
+                createdAtMs: item.createdAtMs || nowBase - idx,
+              }));
+              void saveDonationsBatchToFirestore(preparedMissing).catch((err) => {
+                console.error('Failed to migrate local entries to Firestore:', err);
+              });
+              setEntries([...preparedMissing, ...cloudEntries]);
+              return;
+            }
+          }
+          setEntries(cloudEntries);
+        } else if (cloudEntries.length > 0) {
+          setEntries(cloudEntries);
+        }
+      },
+      (err) => {
+        if (cancelled) return;
+        if (isPermissionDeniedError(err)) {
+          setSyncError(
+            'Firebase Firestore Rules থেকে অনুমতি দেওয়া নেই। Firebase Console > Firestore Database > Rules-এ অনুমোদন দিন।'
+          );
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isUnlocked]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -263,6 +332,7 @@ export default function App() {
       note: values.note.trim(),
       paid: false,
       syncedToSheet: false,
+      createdAtMs: Date.now(),
     };
 
     const toastSummary =
@@ -270,35 +340,54 @@ export default function App() {
         ? formatTaka(newEntry.amount)
         : `কাজের টাকা ${formatTaka(newEntry.workAmount)}`;
 
-    // 1. Save immediately in the app
+    // 1. Save immediately in the app & Firebase Firestore
     setEntries((prev) => [newEntry, ...prev]);
+
+    try {
+      await saveDonationToFirestore(newEntry);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        setSyncError(
+          'Firebase Firestore Rules অনুমতি না থাকায় অন্য ফোনে সিঙ্ক হয়নি, তবে এই ফোনে সেভ হয়েছে।'
+        );
+      } else {
+        setSyncError(
+          'অ্যাপে এন্ট্রি সেভ হয়েছে, তবে অনলাইন Firebase সিঙ্কে সাময়িক সমস্যা হয়েছে।'
+        );
+      }
+    }
 
     // 2. Auto-backup to Google Sheets if connected
     if (token && sheetConfig) {
       try {
         const rowNumber = await appendDonationEntry(token, sheetConfig, newEntry);
+        const syncedEntry: DonationEntry = {
+          ...newEntry,
+          syncedToSheet: true,
+          rowNumber,
+        };
         setEntries((prev) =>
-          prev.map((item) =>
-            item.localId === newEntry.localId
-              ? { ...item, syncedToSheet: true, rowNumber }
-              : item
-          )
+          prev.map((item) => (item.localId === newEntry.localId ? syncedEntry : item))
         );
+        void updateDonationFieldsInFirestore(newEntry.localId, {
+          syncedToSheet: true,
+          rowNumber,
+        }).catch(() => {});
         showToast(`${newEntry.donorName} — ${toastSummary} সেভ ও শিটে ব্যাকআপ হয়েছে!`);
       } catch (err) {
         if (err instanceof SheetsAuthError) {
           handleGoogleSessionExpired(err.message);
         } else {
           setSyncError(
-            'অ্যাপে এন্ট্রি সেভ হয়েছে, তবে Google Sheet ব্যাকআপে সাময়িক সমস্যা হয়েছে। পরে ১ ক্লিকে ব্যাকআপ করতে পারবেন।'
+            'অ্যাপ ও Firebase-এ এন্ট্রি সেভ হয়েছে, তবে Google Sheet ব্যাকআপে সাময়িক সমস্যা হয়েছে।'
           );
         }
-        showToast(`${newEntry.donorName} — ${toastSummary} অ্যাপে সেভ হয়েছে!`);
+        showToast(`${newEntry.donorName} — ${toastSummary} সেভ হয়েছে!`);
       } finally {
         setIsSubmitting(false);
       }
     } else {
-      showToast(`${newEntry.donorName} — ${toastSummary} অ্যাপে সেভ হয়েছে!`);
+      showToast(`${newEntry.donorName} — ${toastSummary} সেভ হয়েছে!`);
       setIsSubmitting(false);
     }
   };
@@ -311,6 +400,7 @@ export default function App() {
     setSyncError(null);
     const nowFormatted = formatCurrentDateTime();
     const baseSerial = entries.length + 1;
+    const baseNowMs = Date.now();
 
     const newEntries: DonationEntry[] = items.map((item, idx) => ({
       localId:
@@ -327,37 +417,55 @@ export default function App() {
       note: item.note,
       paid: item.paid,
       syncedToSheet: false,
+      createdAtMs: baseNowMs + idx,
     }));
 
     // Display newest imported entries at the top
     const reversedForTop = [...newEntries].reverse();
     setEntries((prev) => [...reversedForTop, ...prev]);
 
+    try {
+      await saveDonationsBatchToFirestore(reversedForTop);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        setSyncError(
+          'Firebase Firestore Rules অনুমতি না থাকায় অন্য ফোনে সিঙ্ক হয়নি, তবে এই ফোনে সেভ হয়েছে।'
+        );
+      } else {
+        setSyncError('এন্ট্রিগুলো অ্যাপে যোগ হয়েছে, তবে Firebase সিঙ্কে সমস্যা হয়েছে।');
+      }
+    }
+
     if (token && sheetConfig) {
       try {
         const result = await appendDonationsBatch(token, sheetConfig, reversedForTop);
         const orderedIds = newEntries.map((e) => e.localId);
+        const syncedEntries = reversedForTop.map((item) => {
+          const idx = orderedIds.indexOf(item.localId);
+          if (idx === -1) return item;
+          return {
+            ...item,
+            syncedToSheet: true,
+            rowNumber: result.startRowNumber ? result.startRowNumber + idx : item.rowNumber,
+          };
+        });
         setEntries((prev) =>
           prev.map((item) => {
-            const idx = orderedIds.indexOf(item.localId);
-            if (idx === -1) return item;
-            return {
-              ...item,
-              syncedToSheet: true,
-              rowNumber: result.startRowNumber ? result.startRowNumber + idx : item.rowNumber,
-            };
+            const match = syncedEntries.find((s) => s.localId === item.localId);
+            return match || item;
           })
         );
+        void saveDonationsBatchToFirestore(syncedEntries).catch(() => {});
         showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি যোগ ও শিটে ব্যাকআপ হয়েছে!`);
       } catch (err) {
         if (err instanceof SheetsAuthError) {
           handleGoogleSessionExpired(err.message);
         } else {
           setSyncError(
-            'স্ক্যান করা এন্ট্রিগুলো অ্যাপে যোগ হয়েছে, তবে Google Sheet ব্যাকআপে সমস্যা হয়েছে।'
+            'স্ক্যান করা এন্ট্রিগুলো সেভ হয়েছে, তবে Google Sheet ব্যাকআপে সমস্যা হয়েছে।'
           );
         }
-        showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি অ্যাপে যোগ হয়েছে!`);
+        showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি যোগ হয়েছে!`);
       }
     } else {
       showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি তালিকায় যোগ হয়েছে!`);
@@ -386,17 +494,23 @@ export default function App() {
       const result = await appendDonationsBatch(token, sheetConfig, pending);
       const pendingOrderedIds = [...pending].reverse().map((e) => e.localId);
 
+      const updatedSyncedItems: DonationEntry[] = [];
       setEntries((prev) =>
         prev.map((item) => {
           const idx = pendingOrderedIds.indexOf(item.localId);
           if (idx === -1) return item;
-          return {
+          const updatedItem: DonationEntry = {
             ...item,
             syncedToSheet: true,
             rowNumber: result.startRowNumber ? result.startRowNumber + idx : item.rowNumber,
           };
+          updatedSyncedItems.push(updatedItem);
+          return updatedItem;
         })
       );
+      if (updatedSyncedItems.length > 0) {
+        void saveDonationsBatchToFirestore(updatedSyncedItems).catch(() => {});
+      }
       showToast(`${result.count} টি এন্ট্রি Google Sheet-এ সফলভাবে ব্যাকআপ হয়েছে!`);
     } catch (err) {
       if (err instanceof SheetsAuthError) {
@@ -422,10 +536,16 @@ export default function App() {
     setSyncError(null);
     try {
       const sheetRows = await fetchDonations(token, sheetConfig);
+      const nowBase = Date.now();
+      const preparedSheetRows = sheetRows.map((row, idx) => ({
+        ...row,
+        createdAtMs: row.createdAtMs || nowBase - idx,
+      }));
       setEntries((prev) => {
         const unsyncedLocal = prev.filter((item) => !item.syncedToSheet);
-        return [...unsyncedLocal, ...sheetRows];
+        return [...unsyncedLocal, ...preparedSheetRows];
       });
+      await saveDonationsBatchToFirestore(preparedSheetRows);
       showToast(`Google Sheet থেকে ${sheetRows.length} টি এন্ট্রি সিঙ্ক হয়েছে।`);
     } catch (err) {
       if (err instanceof SheetsAuthError) {
@@ -449,18 +569,29 @@ export default function App() {
         await updateDonationRow(token, sheetConfig, updated);
       }
 
+      const finalEntry: DonationEntry = {
+        ...updated,
+        syncedToSheet:
+          token && sheetConfig && updated.syncedToSheet && updated.rowNumber ? true : false,
+      };
+
+      await updateDonationFieldsInFirestore(
+        finalEntry.localId,
+        {
+          donorName: finalEntry.donorName,
+          village: finalEntry.village,
+          amount: finalEntry.amount,
+          workAmount: finalEntry.workAmount,
+          collector: finalEntry.collector,
+          note: finalEntry.note,
+          paid: finalEntry.paid,
+          syncedToSheet: finalEntry.syncedToSheet,
+          rowNumber: finalEntry.rowNumber ?? null,
+        },
+        finalEntry
+      );
       setEntries((prev) =>
-        prev.map((item) =>
-          item.localId === updated.localId
-            ? {
-                ...updated,
-                syncedToSheet:
-                  token && sheetConfig && updated.syncedToSheet && updated.rowNumber
-                    ? true
-                    : false,
-              }
-            : item
-        )
+        prev.map((item) => (item.localId === updated.localId ? finalEntry : item))
       );
       setEditingEntry(null);
       showToast('তথ্য সফলভাবে আপডেট হয়েছে।');
@@ -484,15 +615,23 @@ export default function App() {
       const target = deletingEntry;
       if (token && sheetConfig && target.syncedToSheet && target.rowNumber) {
         await deleteDonationRow(token, sheetConfig, target.rowNumber);
+        await deleteDonationFromFirestore(target.localId);
         // Re-fetch synced rows so remaining sheet rowNumbers stay exact
         const sheetRows = await fetchDonations(token, sheetConfig);
+        const nowBase = Date.now();
+        const preparedRows = sheetRows.map((row, idx) => ({
+          ...row,
+          createdAtMs: row.createdAtMs || nowBase - idx,
+        }));
+        await saveDonationsBatchToFirestore(preparedRows);
         setEntries((prev) => {
           const unsyncedLocal = prev.filter(
             (item) => !item.syncedToSheet && item.localId !== target.localId
           );
-          return [...unsyncedLocal, ...sheetRows];
+          return [...unsyncedLocal, ...preparedRows];
         });
       } else {
+        await deleteDonationFromFirestore(target.localId);
         setEntries((prev) => prev.filter((item) => item.localId !== target.localId));
       }
 
@@ -518,11 +657,19 @@ export default function App() {
     }
 
     // 1-click mark as Paid (turns donor name & amount red + shows টাকা প্রদান করেছেন)
+    const updatedEntry: DonationEntry = { ...entry, paid: true };
     setEntries((prev) =>
-      prev.map((item) =>
-        item.localId === entry.localId ? { ...item, paid: true } : item
-      )
+      prev.map((item) => (item.localId === entry.localId ? updatedEntry : item))
     );
+    void updateDonationFieldsInFirestore(entry.localId, { paid: true }).catch(() => {
+      void saveDonationToFirestore(updatedEntry).catch((err) => {
+        if (isPermissionDeniedError(err)) {
+          setSyncError(
+            'Firebase Firestore Rules অনুমতি না থাকায় পরিবর্তন অন্য ফোনে সিঙ্ক হয়নি।'
+          );
+        }
+      });
+    });
     showToast(`${entry.donorName} — টাকা প্রদান করেছেন চিহ্নিত হয়েছে।`);
   };
 
@@ -535,6 +682,7 @@ export default function App() {
       if (token && sheetConfig && updated.syncedToSheet && updated.rowNumber) {
         await updateDonationRow(token, sheetConfig, updated);
       }
+      await updateDonationFieldsInFirestore(updated.localId, { paid: false }, updated);
       setEntries((prev) =>
         prev.map((item) => (item.localId === updated.localId ? updated : item))
       );

@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDonation(data, docId) {
+      return data.keys().hasAll([
+          'localId',
+          'id',
+          'dateTime',
+          'donorName',
+          'village',
+          'amount',
+          'workAmount',
+          'collector',
+          'note',
+          'paid',
+          'syncedToSheet',
+          'createdAtMs'
+        ])
+        && data.keys().hasOnly([
+          'localId',
+          'id',
+          'dateTime',
+          'donorName',
+          'village',
+          'amount',
+          'workAmount',
+          'collector',
+          'note',
+          'paid',
+          'syncedToSheet',
+          'rowNumber',
+          'createdAtMs'
+        ])
+        && data.localId is string
+        && data.localId == docId
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 40
+        && data.dateTime is string && data.dateTime.size() <= 80
+        && data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 120
+        && data.village is string && data.village.size() >= 1 && data.village.size() <= 100
+        && data.amount is int && data.amount >= 0 && data.amount <= 100000000
+        && data.workAmount is int && data.workAmount >= 0 && data.workAmount <= 100000000
+        && data.collector is string && data.collector.size() >= 1 && data.collector.size() <= 100
+        && data.note is string && data.note.size() <= 300
+        && data.paid is bool
+        && data.syncedToSheet is bool
+        && (!('rowNumber' in data) || data.rowNumber == null || (data.rowNumber is int && data.rowNumber >= 2))
+        && data.createdAtMs is int && data.createdAtMs > 0;
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Shared Mahfil 2026 fund collection entries (schema-validated across all phones)
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId);
+      allow list: if true;
+      allow create: if isValidId(donationId) && isValidDonation(incoming(), donationId);
+      allow update: if isValidId(donationId)
+        && isValidDonation(incoming(), donationId)
+        && incoming().localId == existing().localId
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'donorName',
+          'village',
+          'amount',
+          'workAmount',
+          'collector',
+          'note',
+          'paid',
+          'syncedToSheet',
+          'rowNumber'
+        ]);
+      allow delete: if isValidId(donationId);
+    }
+  }
+}
