@@ -189,13 +189,16 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   );
   const unpaidAmount = totalCollection - paidAmount;
   const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const netFundBalance = totalCollection - totalExpense;
-  const cashInHand = paidAmount - totalExpense;
+  const netFundBalance = paidAmount - totalExpense;
 
   const collectionRate =
     totalCollection > 0 ? Math.min(100, Math.round((paidAmount / totalCollection) * 100)) : 0;
   const expenseRatio =
-    totalCollection > 0 ? Math.min(100, Math.round((totalExpense / totalCollection) * 100)) : 0;
+    paidAmount > 0
+      ? Math.min(100, Math.round((totalExpense / paidAmount) * 100))
+      : totalExpense > 0
+      ? 100
+      : 0;
   const avgDonation = entries.length > 0 ? Math.round(totalCollection / entries.length) : 0;
 
   const topVillage = villageSummaries[0] || null;
@@ -209,7 +212,7 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
               <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>মোট তহবিল ও ক্যাশ বিশ্লেষণ</span>
+              <span>নেট ব্যালেন্স (মোট আদায় − মোট খরচ)</span>
             </div>
             <p
               className={`mt-1.5 font-num text-3xl sm:text-4xl font-extrabold tracking-tight ${
@@ -219,18 +222,14 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
               {formatTaka(netFundBalance)}
             </p>
             <p className="text-xs text-blue-100/85 mt-1">
-              মোট আদায়যোগ্য তহবিল থেকে মোট খরচ বাদ দিয়ে নিট ব্যালেন্স
+              হাতে পাওয়া মোট আদায় ({formatTaka(paidAmount)}) থেকে খরচ ({formatTaka(totalExpense)}) বাদ দিয়ে অবশিষ্ট
             </p>
           </div>
 
           <div className="rounded-xl bg-white/10 backdrop-blur-xs border border-white/15 px-4 py-2.5 text-right">
-            <p className="text-[11px] text-blue-100/85 font-medium">হাতে নগদ ক্যাশ (জমা − খরচ)</p>
-            <p
-              className={`font-num text-xl font-extrabold mt-0.5 ${
-                cashInHand >= 0 ? 'text-amber-300' : 'text-rose-300'
-              }`}
-            >
-              {formatTaka(cashInHand)}
+            <p className="text-[11px] text-blue-100/85 font-medium">মোট তালিকাভুক্ত (চাঁদা+কাজ)</p>
+            <p className="font-num text-xl font-extrabold mt-0.5 text-amber-300">
+              {formatTaka(totalCollection)}
             </p>
           </div>
         </div>
@@ -238,19 +237,17 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
         {/* 4-Metric Financial Breakdown Strip inside Hero */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">মোট আদায় (চাঁদা+কাজ)</p>
-            <p className="font-num text-base font-bold text-white mt-0.5">{formatTaka(totalCollection)}</p>
-            {workTotal > 0 && (
-              <p className="text-[10px] text-sky-200/90 mt-0.5">
-                মাহফিল {formatTaka(mahfilTotal)} · কাজ {formatTaka(workTotal)}
-              </p>
-            )}
-          </div>
-          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">নগদ জমা পেয়েছেন</p>
+            <p className="text-[11px] text-blue-100/80">মোট আদায় (হাতে জমা)</p>
             <p className="font-num text-base font-bold text-sky-300 mt-0.5">{formatTaka(paidAmount)}</p>
             <p className="text-[10px] text-sky-200/90 mt-0.5">
-              আদায়ের হার <span className="font-num font-bold">{collectionRate}%</span>
+              {entries.filter((e) => e.paid).length} জন · {collectionRate}% জমা
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
+            <p className="text-[11px] text-blue-100/80">মোট খরচ</p>
+            <p className="font-num text-base font-bold text-rose-300 mt-0.5">{formatTaka(totalExpense)}</p>
+            <p className="text-[10px] text-rose-200/90 mt-0.5">
+              আদায়ের <span className="font-num font-bold">{expenseRatio}%</span> ব্যয়
             </p>
           </div>
           <div className="rounded-xl bg-white/10 border border-white/10 p-3">
@@ -261,10 +258,12 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
             </p>
           </div>
           <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">মোট খরচ</p>
-            <p className="font-num text-base font-bold text-rose-300 mt-0.5">{formatTaka(totalExpense)}</p>
-            <p className="text-[10px] text-rose-200/90 mt-0.5">
-              মোটের <span className="font-num font-bold">{expenseRatio}%</span> ব্যয়
+            <p className="text-[11px] text-blue-100/80">মোট তালিকাভুক্ত</p>
+            <p className="font-num text-base font-bold text-white mt-0.5">{formatTaka(totalCollection)}</p>
+            <p className="text-[10px] text-blue-100/85 mt-0.5">
+              {workTotal > 0
+                ? `মাহফিল ${formatTaka(mahfilTotal)} · কাজ ${formatTaka(workTotal)}`
+                : `${entries.length} জন দাতা`}
             </p>
           </div>
         </div>
@@ -273,7 +272,7 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div className="space-y-1.5">
             <div className="flex justify-between text-[11px] text-blue-100/90">
-              <span>চাঁদা পরিশোধের অগ্রগতি</span>
+              <span>চাঁদা আদায়ের অগ্রগতি</span>
               <span className="font-num font-bold">{collectionRate}%</span>
             </div>
             <div className="h-2 rounded-full bg-white/15 overflow-hidden">
@@ -286,7 +285,7 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
 
           <div className="space-y-1.5">
             <div className="flex justify-between text-[11px] text-blue-100/90">
-              <span>ফান্ড খরচের অনুপাত</span>
+              <span>আদায়ের বিপরীতে খরচ</span>
               <span className="font-num font-bold">{expenseRatio}%</span>
             </div>
             <div className="h-2 rounded-full bg-white/15 overflow-hidden">

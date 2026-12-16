@@ -815,7 +815,7 @@ export default function App() {
     const unsyncedCount = entries.filter((e) => !e.syncedToSheet).length;
 
     const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const netBalance = grandTotal - totalExpense;
+    const netBalance = paidAmount - totalExpense;
     const cashInHand = paidAmount - totalExpense;
     const collectionRate =
       grandTotal > 0 ? Math.min(100, Math.round((paidAmount / grandTotal) * 100)) : 0;
@@ -1007,7 +1007,7 @@ export default function App() {
                 {formatTaka(stats.netBalance)}
               </span>
               <span className="text-[11px] text-slate-300 truncate">
-                · আদায় <strong className="font-num text-white">{formatTaka(stats.grandTotal)}</strong> · খরচ{' '}
+                · আদায় <strong className="font-num text-white">{formatTaka(stats.paidAmount)}</strong> · খরচ{' '}
                 <strong className="font-num text-rose-300">{formatTaka(stats.totalExpense)}</strong>
               </span>
             </div>
@@ -1044,16 +1044,17 @@ export default function App() {
                 {formatTaka(stats.netBalance)}
               </p>
               <p className="text-[11px] text-blue-100/85 mt-1 truncate">
-                হাতে নগদ <strong className="font-num text-amber-300">{formatTaka(stats.cashInHand)}</strong>
+                আদায় − খরচ · বাকি{' '}
+                <strong className="font-num text-amber-300">{formatTaka(stats.unpaidAmount)}</strong>
               </p>
             </button>
 
-            {/* Total Collection (Sapphire Blue-Sky Gradient Card) */}
+            {/* Total Collection Received in Hand (Sapphire Blue-Sky Gradient Card) */}
             <button
               type="button"
               onClick={() => {
                 setWorkspaceMode('collection');
-                setPaymentFilter('all');
+                setPaymentFilter('paid');
                 setMobileTab('list');
                 setDesktopRightTab('list');
               }}
@@ -1066,10 +1067,10 @@ export default function App() {
                 </span>
               </div>
               <p className="mt-2 text-2xl font-extrabold font-num text-white truncate">
-                {formatTaka(stats.grandTotal)}
+                {formatTaka(stats.paidAmount)}
               </p>
               <p className="text-[11px] text-blue-100/90 mt-1">
-                <span className="font-num font-bold text-white">{stats.donorCount}</span> জন দাতা
+                <span className="font-num font-bold text-white">{stats.paidCount}</span> জন জমা ({stats.collectionRate}%)
               </p>
             </button>
 
@@ -1097,28 +1098,28 @@ export default function App() {
               </p>
             </button>
 
-            {/* Paid Amount (Soft Sky-Blue Card) */}
+            {/* Total Listed Amount (Soft Sky-Blue Card) */}
             <button
               type="button"
               onClick={() => {
                 setWorkspaceMode('collection');
-                setPaymentFilter('paid');
+                setPaymentFilter('all');
                 setMobileTab('list');
                 setDesktopRightTab('list');
               }}
               className="rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50/85 via-white to-white p-4 sm:p-5 text-left shadow-xs hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-sky-800">জমা প্রাপ্ত</p>
+                <p className="text-xs font-semibold text-sky-800">মোট তালিকাভুক্ত</p>
                 <span className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 </span>
               </div>
               <p className="mt-2 text-2xl font-extrabold font-num text-sky-700 truncate">
-                {formatTaka(stats.paidAmount)}
+                {formatTaka(stats.grandTotal)}
               </p>
               <p className="text-[11px] text-slate-600 mt-1">
-                <span className="font-num font-bold text-sky-800">{stats.paidCount}</span> জন ({stats.collectionRate}%)
+                <span className="font-num font-bold text-sky-800">{stats.donorCount}</span> জন দাতা
               </p>
             </button>
 
