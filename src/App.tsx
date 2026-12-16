@@ -553,18 +553,23 @@ export default function App() {
   };
 
   const stats = useMemo(() => {
-    const totalAmount = entries.reduce((sum, e) => sum + e.amount, 0);
-    const paidAmount = entries.reduce((sum, e) => (e.paid ? sum + e.amount : sum), 0);
-    const paidCount = entries.filter((e) => e.paid).length;
-    const unpaidAmount = totalAmount - paidAmount;
-    const unpaidCount = entries.length - paidCount;
+    const mahfilTotal = entries.reduce((sum, e) => sum + e.amount, 0);
     const totalWorkAmount = entries.reduce((sum, e) => sum + (Number(e.workAmount) || 0), 0);
+    const grandTotal = mahfilTotal + totalWorkAmount;
+    const paidAmount = entries.reduce(
+      (sum, e) => (e.paid ? sum + e.amount + (Number(e.workAmount) || 0) : sum),
+      0
+    );
+    const paidCount = entries.filter((e) => e.paid).length;
+    const unpaidAmount = grandTotal - paidAmount;
+    const unpaidCount = entries.length - paidCount;
     const workEntryCount = entries.filter((e) => (Number(e.workAmount) || 0) > 0).length;
     const villageCount = new Set(entries.map((e) => e.village).filter(Boolean)).size;
     const collectorCount = new Set(entries.map((e) => e.collector).filter(Boolean)).size;
     const unsyncedCount = entries.filter((e) => !e.syncedToSheet).length;
     return {
-      totalAmount,
+      mahfilTotal,
+      grandTotal,
       paidAmount,
       paidCount,
       unpaidAmount,
@@ -729,7 +734,7 @@ export default function App() {
             <div className="flex items-baseline gap-1.5 min-w-0">
               <span className="text-xs font-medium text-stone-500">মোট</span>
               <span className="text-base font-bold font-num text-emerald-800 truncate">
-                {formatTaka(stats.totalAmount)}
+                {formatTaka(stats.grandTotal)}
               </span>
               {stats.totalWorkAmount > 0 && (
                 <span className="text-[11px] font-medium text-stone-500 truncate">
@@ -753,10 +758,17 @@ export default function App() {
           <div className="bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
             <p className="text-xs font-medium text-stone-500">মোট আদায়</p>
             <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-emerald-800 truncate">
-              {formatTaka(stats.totalAmount)}
+              {formatTaka(stats.grandTotal)}
             </p>
-            <p className="text-[11px] text-stone-500 mt-0.5">
-              {stats.villageCount} গ্রাম · {stats.collectorCount} আদায়কারী
+            <p className="text-[11px] text-stone-500 mt-0.5 truncate">
+              {stats.totalWorkAmount > 0 ? (
+                <>
+                  মাহফিল <strong className="font-num text-stone-700">{formatTaka(stats.mahfilTotal)}</strong> · কাজ{' '}
+                  <strong className="font-num text-stone-700">{formatTaka(stats.totalWorkAmount)}</strong>
+                </>
+              ) : (
+                `${stats.villageCount} গ্রাম · ${stats.collectorCount} আদায়কারী`
+              )}
             </p>
           </div>
           <div className="bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
@@ -899,14 +911,19 @@ export default function App() {
                   <h3 className="text-sm font-bold text-stone-900">ডাউনলোড ও ব্যাকআপ</h3>
                   <span className="text-xs text-stone-500">
                     মোট <strong className="font-num text-stone-900">{stats.donorCount}</strong> জন দিয়েছে ·{' '}
-                    <strong className="font-num text-emerald-800">{formatTaka(stats.totalAmount)}</strong>
+                    <strong className="font-num text-emerald-800">{formatTaka(stats.grandTotal)}</strong>
                     {stats.totalWorkAmount > 0 && (
                       <>
                         {' '}
-                        · কাজের টাকা{' '}
-                        <strong className="font-num text-stone-900">
+                        (মাহফিল{' '}
+                        <strong className="font-num text-stone-800">
+                          {formatTaka(stats.mahfilTotal)}
+                        </strong>{' '}
+                        · কাজ{' '}
+                        <strong className="font-num text-stone-800">
                           {formatTaka(stats.totalWorkAmount)}
                         </strong>
+                        )
                       </>
                     )}
                   </span>

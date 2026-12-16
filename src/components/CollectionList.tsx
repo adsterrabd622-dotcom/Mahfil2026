@@ -71,7 +71,10 @@ export const CollectionList: React.FC<CollectionListProps> = ({
     return true;
   });
 
-  const filteredTotal = filteredEntries.reduce((sum, e) => sum + e.amount, 0);
+  const filteredTotal = filteredEntries.reduce(
+    (sum, e) => sum + e.amount + (Number(e.workAmount) || 0),
+    0
+  );
   const paidCount = entries.filter((e) => e.paid).length;
   const unpaidCount = entries.length - paidCount;
   const hasFilters = Boolean(
@@ -257,16 +260,17 @@ export const CollectionList: React.FC<CollectionListProps> = ({
         <>
           {/* Mobile List View */}
           <ul className="divide-y divide-stone-200/70 md:hidden">
-            {filteredEntries.map((entry) => (
-              <li
-                key={entry.localId}
-                className={`px-4 py-3.5 transition-colors ${
-                  entry.paid ? 'bg-red-50/55' : 'bg-white hover:bg-stone-50/70'
-                }`}
-              >
-                <div className="space-y-1.5">
-                  {/* Top Row: Red Donor Name + Paid Toggle Button */}
-                  <div className="flex items-center justify-between gap-2">
+            {filteredEntries.map((entry) => {
+              const rowTotal = entry.amount + (entry.workAmount || 0);
+              return (
+                <li
+                  key={entry.localId}
+                  className={`px-4 py-3.5 transition-colors ${
+                    entry.paid ? 'bg-red-50/55' : 'bg-white hover:bg-stone-50/70'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    {/* Tappable Name + Mahfil/Kaj Breakdown + Details Area */}
                     <button
                       type="button"
                       onClick={() => onTogglePaidClick(entry)}
@@ -275,95 +279,97 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                       <p className="text-base font-bold text-red-700 truncate">
                         {entry.donorName}
                       </p>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onTogglePaidClick(entry)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        entry.paid
-                          ? 'bg-red-700 text-white hover:bg-red-800'
-                          : 'border border-stone-300 bg-white text-stone-700 hover:border-red-400 hover:text-red-700'
-                      }`}
-                    >
-                      {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                      <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
-                    </button>
-                  </div>
+                      {/* Separate Mahfil & Kaj amounts below donor name */}
+                      <p className="mt-0.5 text-xs font-num font-semibold text-stone-800">
+                        <span>মাহফিল: {formatTaka(entry.amount)}</span>
+                        {entry.workAmount > 0 && (
+                          <>
+                            <span className="mx-1.5 text-stone-400 font-normal" aria-hidden="true">·</span>
+                            <span className="text-emerald-800">
+                              কাজ: {formatTaka(entry.workAmount)}
+                            </span>
+                          </>
+                        )}
+                      </p>
 
-                  {/* Single Line: Mahfil Taka & Kajer Taka */}
-                  <button
-                    type="button"
-                    onClick={() => onTogglePaidClick(entry)}
-                    className={`w-full text-left text-sm font-bold font-num whitespace-nowrap overflow-x-auto cursor-pointer ${
-                      entry.paid ? 'text-red-700' : 'text-stone-900'
-                    }`}
-                  >
-                    <span>মাহফিল: {formatTaka(entry.amount)}</span>
-                    {entry.workAmount > 0 && (
-                      <>
-                        <span className="mx-1.5 text-stone-400 font-normal" aria-hidden="true">·</span>
-                        <span className={entry.paid ? 'text-red-700' : 'text-emerald-800'}>
-                          কাজ: {formatTaka(entry.workAmount)}
-                        </span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Village & Collector Metadata */}
-                  <p className="text-xs text-stone-600 leading-relaxed">
-                    <span className="font-medium text-stone-800">{entry.village}</span>
-                    <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
-                    <span>
-                      আদায়কারী:{' '}
-                      <strong className="font-medium text-stone-800">{entry.collector}</strong>
-                    </span>
-                    {entry.note && (
-                      <>
+                      <p className="mt-0.5 text-xs text-stone-600 leading-relaxed">
+                        <span className="font-medium text-stone-800">{entry.village}</span>
                         <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
-                        <span>{entry.note}</span>
-                      </>
-                    )}
-                  </p>
+                        <span>
+                          আদায়কারী:{' '}
+                          <strong className="font-medium text-stone-800">{entry.collector}</strong>
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-stone-500">
+                        <span>{entry.dateTime || 'তারিখ নেই'}</span>
+                        <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
+                        <span
+                          className={
+                            entry.syncedToSheet
+                              ? 'text-emerald-700 font-medium'
+                              : 'text-stone-500'
+                          }
+                        >
+                          {entry.syncedToSheet ? 'শিটে ব্যাকআপ' : 'লোকাল সেভ'}
+                        </span>
+                        {entry.note && (
+                          <>
+                            <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
+                            <span>{entry.note}</span>
+                          </>
+                        )}
+                      </p>
+                    </button>
 
-                  {/* Bottom Row: Date/Sync Status + Edit/Delete */}
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <p className="text-[11px] text-stone-500 min-w-0 truncate">
-                      <span>{entry.dateTime || 'তারিখ নেই'}</span>
-                      <span className="mx-1.5 text-stone-400" aria-hidden="true">·</span>
-                      <span
-                        className={
-                          entry.syncedToSheet
-                            ? 'text-emerald-700 font-medium'
-                            : 'text-stone-500'
-                        }
-                      >
-                        {entry.syncedToSheet ? 'শিটে ব্যাকআপ' : 'লোকাল সেভ'}
-                      </span>
-                    </p>
-
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    {/* Right Big Total + Actions */}
+                    <div className="flex flex-col items-end shrink-0 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => onEditEntry(entry)}
-                        aria-label={`${entry.donorName} এর তথ্য সম্পাদনা`}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-stone-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer"
+                        onClick={() => onTogglePaidClick(entry)}
+                        className={`font-num text-xl leading-tight font-extrabold cursor-pointer whitespace-nowrap text-right ${
+                          entry.paid ? 'text-red-700' : 'text-stone-900'
+                        }`}
                       >
-                        <Pencil className="w-4 h-4" />
+                        {formatTaka(rowTotal)}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteEntry(entry)}
-                        aria-label={`${entry.donorName} এর এন্ট্রি মুছুন`}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePaidClick(entry)}
+                          className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                            entry.paid
+                              ? 'bg-red-700 text-white hover:bg-red-800'
+                              : 'border border-stone-300 bg-white text-stone-700 hover:border-red-400 hover:text-red-700'
+                          }`}
+                        >
+                          {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                          <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(entry)}
+                          aria-label={`${entry.donorName} এর তথ্য সম্পাদনা`}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-stone-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEntry(entry)}
+                          aria-label={`${entry.donorName} এর এন্ট্রি মুছুন`}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
 
           {/* Desktop Table View */}
@@ -374,96 +380,100 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                   <th className="py-3 pl-5 pr-3">দাতার নাম</th>
                   <th className="py-3 px-3">গ্রাম</th>
                   <th className="py-3 px-3">আদায়কারী</th>
-                  <th className="py-3 px-3 text-right">টাকার পরিমাণ</th>
+                  <th className="py-3 px-3 text-right">মোট টাকা</th>
                   <th className="py-3 px-3">টাকা প্রদান</th>
                   <th className="py-3 pl-3 pr-5 text-right">অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 text-sm">
-                {filteredEntries.map((entry) => (
-                  <tr
-                    key={entry.localId}
-                    className={`transition-colors ${
-                      entry.paid ? 'bg-red-50/55 hover:bg-red-50/80' : 'hover:bg-stone-50/70'
-                    }`}
-                  >
-                    <td className="py-3.5 pl-5 pr-3">
-                      <button
-                        type="button"
-                        onClick={() => onTogglePaidClick(entry)}
-                        className="text-left font-bold text-red-700 cursor-pointer"
-                      >
-                        {entry.donorName}
-                      </button>
-                      <div className="text-xs text-stone-500 mt-0.5">
-                        <span>{entry.dateTime || '—'}</span>
-                        {entry.note && (
-                          <>
-                            <span className="mx-1.5" aria-hidden="true">·</span>
-                            <span>{entry.note}</span>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3 text-stone-700">{entry.village}</td>
-                    <td className="py-3.5 px-3 text-stone-700">{entry.collector}</td>
-                    <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onTogglePaidClick(entry)}
-                        className={`font-num font-bold cursor-pointer whitespace-nowrap ${
-                          entry.paid ? 'text-red-700' : 'text-stone-900'
-                        }`}
-                      >
-                        {entry.workAmount > 0 ? (
-                          <>
-                            <span>মাহফিল: {formatTaka(entry.amount)}</span>
-                            <span className="mx-1.5 text-stone-400 font-normal" aria-hidden="true">·</span>
-                            <span className={entry.paid ? 'text-red-700' : 'text-emerald-800'}>
-                              কাজ: {formatTaka(entry.workAmount)}
-                            </span>
-                          </>
-                        ) : (
-                          <span>{formatTaka(entry.amount)}</span>
-                        )}
-                      </button>
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onTogglePaidClick(entry)}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                          entry.paid
-                            ? 'bg-red-700 text-white hover:bg-red-800'
-                            : 'border border-stone-300 bg-white text-stone-700 hover:border-red-400 hover:text-red-700'
-                        }`}
-                      >
-                        {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                        <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
-                      </button>
-                    </td>
-                    <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                {filteredEntries.map((entry) => {
+                  const rowTotal = entry.amount + (entry.workAmount || 0);
+                  return (
+                    <tr
+                      key={entry.localId}
+                      className={`transition-colors ${
+                        entry.paid ? 'bg-red-50/55 hover:bg-red-50/80' : 'hover:bg-stone-50/70'
+                      }`}
+                    >
+                      <td className="py-3.5 pl-5 pr-3">
                         <button
                           type="button"
-                          onClick={() => onEditEntry(entry)}
-                          aria-label={`${entry.donorName} এর তথ্য সম্পাদনা`}
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer"
+                          onClick={() => onTogglePaidClick(entry)}
+                          className="text-left font-bold text-red-700 cursor-pointer"
                         >
-                          <Pencil className="w-4 h-4" />
+                          {entry.donorName}
                         </button>
+                        <div className="text-xs font-num font-semibold text-stone-700 mt-0.5">
+                          <span>মাহফিল: {formatTaka(entry.amount)}</span>
+                          {entry.workAmount > 0 && (
+                            <>
+                              <span className="mx-1.5 text-stone-400 font-normal" aria-hidden="true">·</span>
+                              <span className="text-emerald-800">
+                                কাজ: {formatTaka(entry.workAmount)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-xs text-stone-500 mt-0.5">
+                          <span>{entry.dateTime || '—'}</span>
+                          {entry.note && (
+                            <>
+                              <span className="mx-1.5" aria-hidden="true">·</span>
+                              <span>{entry.note}</span>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-3 text-stone-700">{entry.village}</td>
+                      <td className="py-3.5 px-3 text-stone-700">{entry.collector}</td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => onDeleteEntry(entry)}
-                          aria-label={`${entry.donorName} এর এন্ট্রি মুছুন`}
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                          onClick={() => onTogglePaidClick(entry)}
+                          className={`font-num text-lg font-extrabold cursor-pointer whitespace-nowrap ${
+                            entry.paid ? 'text-red-700' : 'text-stone-900'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {formatTaka(rowTotal)}
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePaidClick(entry)}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                            entry.paid
+                              ? 'bg-red-700 text-white hover:bg-red-800'
+                              : 'border border-stone-300 bg-white text-stone-700 hover:border-red-400 hover:text-red-700'
+                          }`}
+                        >
+                          {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                          <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
+                        </button>
+                      </td>
+                      <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onEditEntry(entry)}
+                            aria-label={`${entry.donorName} এর তথ্য সম্পাদনা`}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteEntry(entry)}
+                            aria-label={`${entry.donorName} এর এন্ট্রি মুছুন`}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

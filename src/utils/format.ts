@@ -52,11 +52,12 @@ export function buildGroupSummaries(
 
   for (const entry of entries) {
     const key = entry[field].trim() || 'অনির্ধারিত';
+    const rowTotal = entry.amount + (Number(entry.workAmount) || 0);
     const current = map.get(key) || { totalAmount: 0, entryCount: 0 };
-    current.totalAmount += entry.amount;
+    current.totalAmount += rowTotal;
     current.entryCount += 1;
     map.set(key, current);
-    grandTotal += entry.amount;
+    grandTotal += rowTotal;
   }
 
   return Array.from(map.entries())
