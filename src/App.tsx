@@ -28,7 +28,7 @@ import {
   deleteDonationRow,
   SheetsAuthError,
 } from './services/sheetsService';
-import { DonationEntry, DonationFormValues, SheetConfig } from './types';
+import { DonationEntry, DonationFormValues, ScannedDonationItem, SheetConfig } from './types';
 import {
   exportDonationsToCsv,
   exportDonationsToJson,
@@ -44,6 +44,7 @@ import { SummaryBreakdown } from './components/SummaryBreakdown';
 import { EditEntryModal } from './components/EditEntryModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { UndoPaidModal } from './components/UndoPaidModal';
+import { ScanListModal } from './components/ScanListModal';
 
 type MobileTab = 'entry' | 'list' | 'summary';
 type DesktopRightTab = 'list' | 'summary';
@@ -104,6 +105,7 @@ export default function App() {
 
   // UI & Sync states
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
@@ -299,6 +301,70 @@ export default function App() {
       showToast(`${newEntry.donorName} — ${toastSummary} অ্যাপে সেভ হয়েছে!`);
       setIsSubmitting(false);
     }
+  };
+
+  // Import scanned items from khata/list photo
+  const handleImportScannedDonations = async (
+    items: ScannedDonationItem[],
+    collectorName: string
+  ) => {
+    setSyncError(null);
+    const nowFormatted = formatCurrentDateTime();
+    const baseSerial = entries.length + 1;
+
+    const newEntries: DonationEntry[] = items.map((item, idx) => ({
+      localId:
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `scan-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      id: `M-${String(baseSerial + idx).padStart(3, '0')}`,
+      dateTime: nowFormatted,
+      donorName: item.donorName,
+      village: item.village,
+      amount: item.amount,
+      workAmount: item.workAmount || 0,
+      collector: collectorName,
+      note: item.note,
+      paid: item.paid,
+      syncedToSheet: false,
+    }));
+
+    // Display newest imported entries at the top
+    const reversedForTop = [...newEntries].reverse();
+    setEntries((prev) => [...reversedForTop, ...prev]);
+
+    if (token && sheetConfig) {
+      try {
+        const result = await appendDonationsBatch(token, sheetConfig, reversedForTop);
+        const orderedIds = newEntries.map((e) => e.localId);
+        setEntries((prev) =>
+          prev.map((item) => {
+            const idx = orderedIds.indexOf(item.localId);
+            if (idx === -1) return item;
+            return {
+              ...item,
+              syncedToSheet: true,
+              rowNumber: result.startRowNumber ? result.startRowNumber + idx : item.rowNumber,
+            };
+          })
+        );
+        showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি যোগ ও শিটে ব্যাকআপ হয়েছে!`);
+      } catch (err) {
+        if (err instanceof SheetsAuthError) {
+          handleGoogleSessionExpired(err.message);
+        } else {
+          setSyncError(
+            'স্ক্যান করা এন্ট্রিগুলো অ্যাপে যোগ হয়েছে, তবে Google Sheet ব্যাকআপে সমস্যা হয়েছে।'
+          );
+        }
+        showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি অ্যাপে যোগ হয়েছে!`);
+      }
+    } else {
+      showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি তালিকায় যোগ হয়েছে!`);
+    }
+
+    setMobileTab('list');
+    setDesktopRightTab('list');
   };
 
   // 1-Click backup all unsynced local entries to Google Sheets
@@ -743,6 +809,7 @@ export default function App() {
               defaultCollector={defaultCollectorName}
               knownCollectors={knownCollectors}
               onSubmit={handleAddDonation}
+              onOpenScan={() => setIsScanModalOpen(true)}
               isSubmitting={isSubmitting}
             />
           </div>
@@ -800,6 +867,7 @@ export default function App() {
                 onEditEntry={(entry) => setEditingEntry(entry)}
                 onDeleteEntry={(entry) => setDeletingEntry(entry)}
                 onExportCsv={() => exportDonationsToCsv(entries, 'Mahfil_2026_Collection')}
+                onOpenScan={() => setIsScanModalOpen(true)}
               />
             </div>
 
@@ -991,6 +1059,16 @@ export default function App() {
           onConfirmUndo={handleConfirmUndoPaid}
           onCancel={() => setUndoPaidTarget(null)}
           isProcessing={isMutatingRow}
+        />
+      )}
+
+      {/* Khata / List Scanner Modal */}
+      {isScanModalOpen && (
+        <ScanListModal
+          defaultCollector={defaultCollectorName}
+          knownCollectors={knownCollectors}
+          onImportItems={handleImportScannedDonations}
+          onClose={() => setIsScanModalOpen(false)}
         />
       )}
     </div>

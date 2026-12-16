@@ -45,3 +45,13 @@ export interface GroupSummary {
   entryCount: number;
   percentage: number;
 }
+
+export interface ScannedDonationItem {
+  donorName: string;
+  amount: number;
+  workAmount: number;
+  village: string;
+  paid: boolean;
+  note: string;
+}
+

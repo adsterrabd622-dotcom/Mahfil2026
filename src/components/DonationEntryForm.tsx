@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, Loader2, Send, AlertCircle } from 'lucide-react';
+import { Check, Loader2, Send, AlertCircle, Camera } from 'lucide-react';
 import { DonationFormValues, PRESET_VILLAGES, QUICK_AMOUNTS } from '../types';
 import { normalizeDigits, parseAmount } from '../utils/format';
 
@@ -7,6 +7,7 @@ interface DonationEntryFormProps {
   defaultCollector: string;
   knownCollectors: string[];
   onSubmit: (values: DonationFormValues) => Promise<void>;
+  onOpenScan: () => void;
   isSubmitting: boolean;
 }
 
@@ -17,6 +18,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
   defaultCollector,
   knownCollectors,
   onSubmit,
+  onOpenScan,
   isSubmitting,
 }) => {
   const [donorName, setDonorName] = useState('');
@@ -130,9 +132,17 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       onSubmit={handleFormSubmit}
       className="bg-white rounded-2xl border border-stone-200/90 p-3.5 sm:p-5 lg:p-6 space-y-2 lg:space-y-3.5"
     >
-      <div className="hidden lg:flex items-baseline justify-between gap-2">
-        <h2 className="text-lg font-bold text-stone-900">নতুন চাঁদা এন্ট্রি</h2>
-        <span className="text-xs text-stone-500">অ্যাপে তাৎক্ষণিক সেভ</span>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm lg:text-lg font-bold text-stone-900">নতুন চাঁদা এন্ট্রি</h2>
+        <button
+          type="button"
+          onClick={onOpenScan}
+          disabled={isSubmitting}
+          className="h-8 lg:h-9 px-2.5 lg:px-3 rounded-lg border border-emerald-700/35 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Camera className="w-3.5 h-3.5 text-emerald-800 shrink-0" aria-hidden="true" />
+          <span>খাতা স্ক্যান</span>
+        </button>
       </div>
 
       {validationError && (
