@@ -16,13 +16,16 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   onCancel,
   isProcessing,
 }) => {
+  const combinedTotal = entry.amount + (Number(entry.workAmount) || 0);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-stone-200 p-6 shadow-lg space-y-5">
+      <div className="animate-sheet-enter bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-stone-200 p-6 shadow-lg space-y-5">
+        <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto -mt-2 mb-1 sm:hidden" aria-hidden="true" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center shrink-0">
@@ -64,8 +67,8 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             <span className="font-medium text-stone-800">{entry.collector}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-stone-500">টাকার পরিমাণ:</span>
-            <span className="font-num font-bold text-red-700">{formatTaka(entry.amount)}</span>
+            <span className="text-stone-500">মোট টাকা:</span>
+            <span className="font-num font-bold text-red-700">{formatTaka(combinedTotal)}</span>
           </div>
         </div>
 

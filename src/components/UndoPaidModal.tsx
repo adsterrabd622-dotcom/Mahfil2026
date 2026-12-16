@@ -16,13 +16,15 @@ export const UndoPaidModal: React.FC<UndoPaidModalProps> = ({
   onCancel,
   isProcessing,
 }) => {
+  const combinedTotal = entry.amount + (Number(entry.workAmount) || 0);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4"
     >
-      <div className="bg-white w-full max-w-xs sm:max-w-sm rounded-2xl border border-stone-200 p-5 shadow-lg space-y-4">
+      <div className="animate-modal-enter bg-white w-full max-w-xs sm:max-w-sm rounded-2xl border border-stone-200 p-5 shadow-lg space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
@@ -45,7 +47,7 @@ export const UndoPaidModal: React.FC<UndoPaidModalProps> = ({
 
         <p className="text-sm text-stone-600 leading-relaxed">
           <strong className="text-red-700">{entry.donorName}</strong>{' '}
-          (<span className="font-num font-bold text-red-700">{formatTaka(entry.amount)}</span>)
+          (<span className="font-num font-bold text-red-700">{formatTaka(combinedTotal)}</span>)
           -এর <strong className="text-stone-900">টাকা প্রদান করেছেন</strong> চিহ্নটি কি ভুলে চাপ লেগেছে? বাতিল করতে <strong className="text-stone-900">ওকে</strong> দিন।
         </p>
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Check, Loader2, Send, AlertCircle, Camera } from 'lucide-react';
 import { DonationFormValues, PRESET_VILLAGES, QUICK_AMOUNTS } from '../types';
-import { normalizeDigits, parseAmount } from '../utils/format';
+import { formatTaka, normalizeDigits, parseAmount } from '../utils/format';
 
 interface DonationEntryFormProps {
   defaultCollector: string;
@@ -127,240 +127,253 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
     )
   ).slice(0, 5);
 
+  const liveMahfilAmount = parseAmount(amountInput);
+  const liveWorkAmount = parseAmount(workAmountInput);
+  const liveTotal = liveMahfilAmount + liveWorkAmount;
+
   return (
     <form
       onSubmit={handleFormSubmit}
-      className="bg-white rounded-2xl border border-stone-200/90 p-3.5 sm:p-5 lg:p-6 space-y-2 lg:space-y-3.5"
+      className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-10px_rgba(30,58,138,0.1)] overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm lg:text-lg font-bold text-stone-900">নতুন চাঁদা এন্ট্রি</h2>
+      {/* Royal Sapphire Header */}
+      <div className="bg-collection-gradient px-4 py-3 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-bold truncate">নতুন চাঁদা এন্ট্রি</h2>
+          <p className="hidden sm:block text-[11px] text-blue-100/90 mt-0.5">
+            দাতার নাম, গ্রাম ও চাঁদার পরিমাণ লিখে জমা দিন
+          </p>
+        </div>
         <button
           type="button"
           onClick={onOpenScan}
           disabled={isSubmitting}
-          className="h-8 lg:h-9 px-2.5 lg:px-3 rounded-lg border border-emerald-700/35 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="h-8 sm:h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 active:scale-[0.97] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Camera className="w-3.5 h-3.5 text-emerald-800 shrink-0" aria-hidden="true" />
+          <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>খাতা স্ক্যান</span>
         </button>
       </div>
 
-      {validationError && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs sm:text-sm text-red-800"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0 text-red-600" aria-hidden="true" />
-          <span>{validationError}</span>
-        </div>
-      )}
-
-      {/* Donor Name */}
-      <div className="space-y-1">
-        <label htmlFor="donor-name" className="block text-xs sm:text-sm font-semibold text-stone-800">
-          দাতার নাম <span className="text-red-600">*</span>
-        </label>
-        <input
-          ref={donorInputRef}
-          id="donor-name"
-          type="text"
-          value={donorName}
-          onChange={(e) => {
-            setDonorName(e.target.value);
-            setValidationError(null);
-          }}
-          placeholder="যেমন: মোঃ আব্দুর রহমান"
-          disabled={isSubmitting}
-          autoComplete="off"
-          className="w-full h-10 sm:h-11 px-3.5 text-sm sm:text-base rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
-        />
-      </div>
-
-      {/* Village Selection + Custom Typing */}
-      <div className="space-y-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor="custom-village" className="block text-xs sm:text-sm font-semibold text-stone-800">
-            গ্রাম <span className="text-red-600">*</span>
-          </label>
-          <span className="text-[11px] sm:text-xs text-stone-500 truncate max-w-[180px]">
-            নির্বাচিত: <strong className="text-emerald-800">{customVillage.trim() || village}</strong>
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="গ্রাম নির্বাচন করুন">
-          {PRESET_VILLAGES.map((preset) => {
-            const active = isPresetSelected(preset);
-            return (
-              <button
-                key={preset}
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => handleSelectPresetVillage(preset)}
-                className={`h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap truncate ${
-                  active
-                    ? 'bg-emerald-800 border-emerald-800 text-white'
-                    : 'bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100 hover:border-stone-300'
-                }`}
-              >
-                {active && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                <span className="truncate">{preset}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <input
-          id="custom-village"
-          type="text"
-          value={customVillage}
-          onChange={(e) => handleCustomVillageChange(e.target.value)}
-          placeholder="অন্য গ্রাম হলে এখানে টাইপ করুন..."
-          disabled={isSubmitting}
-          className={`w-full h-9 sm:h-10 px-3.5 text-xs sm:text-sm rounded-xl border bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors ${
-            customVillage.trim() ? 'border-emerald-700 bg-emerald-50/30' : 'border-stone-300'
-          }`}
-        />
-      </div>
-
-      {/* Amount + Quick Amount Buttons */}
-      <div className="space-y-1.5">
-        <label htmlFor="donation-amount" className="block text-xs sm:text-sm font-semibold text-stone-800">
-          টাকার পরিমাণ <span className="text-red-600">*</span>
-        </label>
-        <div className="relative">
-          <span
-            aria-hidden="true"
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg font-bold text-emerald-800 select-none"
+      <div className="p-3.5 sm:p-5 space-y-2.5 lg:space-y-3.5">
+        {validationError && (
+          <div
+            role="alert"
+            className="animate-panel-fade flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs sm:text-sm text-rose-800"
           >
-            ৳
-          </span>
-          <input
-            id="donation-amount"
-            type="text"
-            inputMode="numeric"
-            value={amountInput}
-            onChange={(e) => handleAmountChange(e.target.value)}
-            placeholder="0"
-            disabled={isSubmitting}
-            className="w-full h-10 sm:h-11 pl-9 pr-4 text-lg sm:text-xl font-bold font-num rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-300 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
-          />
-        </div>
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
+            <span>{validationError}</span>
+          </div>
+        )}
 
-        <div className="grid grid-cols-6 gap-1 sm:gap-1.5" role="group" aria-label="দ্রুত টাকার পরিমাণ">
-          {QUICK_AMOUNTS.map((amt) => {
-            const isSelected = parseAmount(amountInput) === amt;
-            return (
-              <button
-                key={amt}
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setAmountInput(String(amt));
-                  setValidationError(null);
-                }}
-                className={`h-8 sm:h-9 px-1 rounded-lg text-[11px] sm:text-xs font-num font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                  isSelected
-                    ? 'bg-emerald-50 border-emerald-700 text-emerald-900'
-                    : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-                }`}
-              >
-                {amt}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Work Taka Amount (Optional) directly below টাকার পরিমাণ */}
-      <div className="space-y-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor="work-amount" className="block text-xs sm:text-sm font-semibold text-stone-700">
-            কাজের টাকার পরিমাণ
-          </label>
-          <span className="text-[11px] text-stone-400">ঐচ্ছিক</span>
-        </div>
-        <div className="relative">
-          <span
-            aria-hidden="true"
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-stone-500 select-none"
-          >
-            ৳
-          </span>
-          <input
-            id="work-amount"
-            type="text"
-            inputMode="numeric"
-            value={workAmountInput}
-            onChange={(e) => handleWorkAmountChange(e.target.value)}
-            placeholder="0 (ঐচ্ছিক)"
-            disabled={isSubmitting}
-            className="w-full h-10 px-9 pr-4 text-base font-bold font-num rounded-xl border border-stone-200 bg-stone-50/60 text-stone-900 placeholder:text-stone-400 placeholder:font-normal placeholder:text-xs focus:outline-none focus:bg-white focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
-          />
-        </div>
-      </div>
-
-      {/* Collector + Optional Note side-by-side */}
-      <div className="grid grid-cols-2 gap-2">
+        {/* Donor Name */}
         <div className="space-y-1">
-          <label htmlFor="collector-name" className="block text-xs sm:text-sm font-semibold text-stone-800 truncate">
-            আদায়কারী
+          <label htmlFor="donor-name" className="block text-xs font-semibold text-slate-700">
+            দাতার নাম <span className="text-rose-600">*</span>
           </label>
           <input
-            id="collector-name"
+            ref={donorInputRef}
+            id="donor-name"
             type="text"
-            list="known-collectors-list"
-            value={collector}
+            value={donorName}
             onChange={(e) => {
-              setCollector(e.target.value);
+              setDonorName(e.target.value);
               setValidationError(null);
             }}
-            placeholder="খালি রাখলে কমেটি"
+            placeholder="যেমন: মোঃ আব্দুর রহমান"
             disabled={isSubmitting}
-            className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+            autoComplete="off"
+            className="w-full h-10 sm:h-11 px-3.5 text-base rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition-all"
           />
-          {uniqueCollectorSuggestions.length > 0 && (
-            <datalist id="known-collectors-list">
-              {uniqueCollectorSuggestions.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          )}
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="donation-note" className="block text-xs sm:text-sm font-medium text-stone-600 truncate">
-            মন্তব্য (ঐচ্ছিক)
-          </label>
+        {/* Village Selection */}
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="custom-village" className="block text-xs font-semibold text-slate-700">
+              গ্রাম <span className="text-rose-600">*</span>
+            </label>
+            <span className="text-[11px] text-slate-500 truncate max-w-[190px]">
+              নির্বাচিত · <strong className="text-blue-700">{customVillage.trim() || village}</strong>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="গ্রাম নির্বাচন করুন">
+            {PRESET_VILLAGES.map((preset) => {
+              const active = isPresetSelected(preset);
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handleSelectPresetVillage(preset)}
+                  className={`h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all active:scale-[0.97] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap truncate ${
+                    active
+                      ? 'bg-collection-gradient border-transparent text-white shadow-xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50/50 hover:border-blue-200'
+                  }`}
+                >
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                  <span className="truncate">{preset}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <input
-            id="donation-note"
+            id="custom-village"
             type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="রশিদ / নোট"
+            value={customVillage}
+            onChange={(e) => handleCustomVillageChange(e.target.value)}
+            placeholder="অন্য গ্রাম হলে এখানে লিখুন..."
             disabled={isSubmitting}
-            className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl border border-stone-200 bg-stone-50/50 text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-colors"
+            className={`w-full h-9 sm:h-10 px-3.5 text-sm rounded-xl border bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-xs focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition-all ${
+              customVillage.trim() ? 'border-blue-600 bg-white' : 'border-slate-200'
+            }`}
           />
         </div>
-      </div>
 
-      {/* 1-Click Submit CTA */}
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="w-full h-11 sm:h-12 px-5 rounded-xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
-      >
-        {isSubmitting ? (
-          <>
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            <span>জমা হচ্ছে...</span>
-          </>
-        ) : (
-          <>
-            <Send className="w-4 h-4" aria-hidden="true" />
-            <span>এন্ট্রি জমা দিন</span>
-          </>
-        )}
-      </button>
+        {/* Amount + Quick Amount Buttons */}
+        <div className="space-y-1.5">
+          <label htmlFor="donation-amount" className="block text-xs font-semibold text-slate-700">
+            চাঁদার পরিমাণ <span className="text-rose-600">*</span>
+          </label>
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-blue-600 select-none"
+            >
+              ৳
+            </span>
+            <input
+              id="donation-amount"
+              type="text"
+              inputMode="numeric"
+              value={amountInput}
+              onChange={(e) => handleAmountChange(e.target.value)}
+              placeholder="0"
+              disabled={isSubmitting}
+              className="w-full h-11 sm:h-12 pl-9 pr-4 text-xl font-bold font-num rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition-all"
+            />
+          </div>
+
+          <div className="grid grid-cols-6 gap-1 sm:gap-1.5" role="group" aria-label="দ্রুত টাকার পরিমাণ">
+            {QUICK_AMOUNTS.map((amt) => {
+              const isSelected = liveMahfilAmount === amt;
+              return (
+                <button
+                  key={amt}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setAmountInput(String(amt));
+                    setValidationError(null);
+                  }}
+                  className={`h-8 sm:h-9 px-1 rounded-lg text-[11px] sm:text-xs font-num font-bold border transition-all active:scale-[0.95] cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-collection-gradient border-transparent text-white shadow-xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50/60'
+                  }`}
+                >
+                  {amt}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Work Taka Amount */}
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 focus-within:bg-white focus-within:border-blue-600 transition-all">
+          <div className="min-w-0">
+            <label htmlFor="work-amount" className="block text-xs font-semibold text-slate-800 truncate">
+              কাজের টাকা <span className="text-slate-400 font-normal">(ঐচ্ছিক)</span>
+            </label>
+          </div>
+          <div className="relative w-32 sm:w-36 shrink-0">
+            <span
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 select-none"
+            >
+              ৳
+            </span>
+            <input
+              id="work-amount"
+              type="text"
+              inputMode="numeric"
+              value={workAmountInput}
+              onChange={(e) => handleWorkAmountChange(e.target.value)}
+              placeholder="0"
+              disabled={isSubmitting}
+              className="w-full h-8 pl-6 pr-2.5 text-sm font-bold font-num rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-blue-600 text-right"
+            />
+          </div>
+        </div>
+
+        {/* Collector + Note */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label htmlFor="collector-name" className="block text-xs font-semibold text-slate-700 truncate">
+              আদায়কারী
+            </label>
+            <input
+              id="collector-name"
+              type="text"
+              list="known-collectors-list"
+              value={collector}
+              onChange={(e) => {
+                setCollector(e.target.value);
+                setValidationError(null);
+              }}
+              placeholder="খালি রাখলে কমেটি"
+              disabled={isSubmitting}
+              className="w-full h-9 sm:h-10 px-3 text-sm rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-xs focus:outline-none focus:bg-white focus:border-blue-600 transition-all"
+            />
+            {uniqueCollectorSuggestions.length > 0 && (
+              <datalist id="known-collectors-list">
+                {uniqueCollectorSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="donation-note" className="block text-xs font-medium text-slate-600 truncate">
+              মন্তব্য (ঐচ্ছিক)
+            </label>
+            <input
+              id="donation-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="রশিদ / নোট"
+              disabled={isSubmitting}
+              className="w-full h-9 sm:h-10 px-3 text-sm rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-xs focus:outline-none focus:bg-white focus:border-blue-600 transition-all"
+            />
+          </div>
+        </div>
+
+        {/* Gradient Submit CTA */}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full h-11 sm:h-12 px-5 rounded-xl bg-collection-gradient hover:opacity-95 active:scale-[0.985] text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-60 cursor-pointer"
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>জমা হচ্ছে...</span>
+            </>
+          ) : (
+            <>
+              <Send className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {liveTotal > 0 ? `এন্ট্রি জমা দিন · ${formatTaka(liveTotal)}` : 'এন্ট্রি জমা দিন'}
+              </span>
+            </>
+          )}
+        </button>
+      </div>
     </form>
   );
 };

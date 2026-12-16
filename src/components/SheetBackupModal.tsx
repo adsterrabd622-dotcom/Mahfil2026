@@ -95,7 +95,8 @@ export const SheetBackupModal: React.FC<SheetBackupModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-stone-200 max-h-[92vh] overflow-y-auto p-6 shadow-lg space-y-5">
+      <div className="animate-sheet-enter bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-stone-200 max-h-[92vh] overflow-y-auto p-6 shadow-lg space-y-5">
+        <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto -mt-2 mb-1 sm:hidden" aria-hidden="true" />
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-stone-200">
           <div className="flex items-center gap-2.5">

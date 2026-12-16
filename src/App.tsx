@@ -4,13 +4,22 @@ import {
   PlusCircle,
   List,
   PieChart,
-  CloudUpload,
   LogOut,
   CheckCircle2,
   AlertCircle,
   Download,
   FileJson,
   FileSpreadsheet,
+  X,
+  Wallet,
+  Clock,
+  Check,
+  ChevronRight,
+  Receipt,
+  ArrowUpRight,
+  ArrowDownRight,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import {
   initAuth,
@@ -34,10 +43,20 @@ import {
   saveDonationsBatchToFirestore,
   updateDonationFieldsInFirestore,
   deleteDonationFromFirestore,
+  subscribeExpenses,
+  saveExpenseToFirestore,
+  deleteExpenseFromFirestore,
   testFirestoreConnection,
   isPermissionDeniedError,
 } from './services/firestoreService';
-import { DonationEntry, DonationFormValues, ScannedDonationItem, SheetConfig } from './types';
+import {
+  DonationEntry,
+  DonationFormValues,
+  ExpenseEntry,
+  ExpenseFormValues,
+  ScannedDonationItem,
+  SheetConfig,
+} from './types';
 import {
   exportDonationsToCsv,
   exportDonationsToJson,
@@ -48,17 +67,21 @@ import { isSessionUnlocked, setSessionUnlocked } from './utils/passcode';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { SheetBackupModal } from './components/SheetBackupModal';
 import { DonationEntryForm } from './components/DonationEntryForm';
-import { CollectionList } from './components/CollectionList';
+import { CollectionList, PaymentFilter } from './components/CollectionList';
+import { ExpenseEntryForm } from './components/ExpenseEntryForm';
+import { ExpenseList } from './components/ExpenseList';
 import { SummaryBreakdown } from './components/SummaryBreakdown';
 import { EditEntryModal } from './components/EditEntryModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { UndoPaidModal } from './components/UndoPaidModal';
 import { ScanListModal } from './components/ScanListModal';
 
-type MobileTab = 'entry' | 'list' | 'summary';
+type WorkspaceMode = 'collection' | 'expense';
+type MobileTab = 'donation' | 'expense' | 'list' | 'summary';
 type DesktopRightTab = 'list' | 'summary';
 
 const LOCAL_ENTRIES_KEY = 'mahfil_2026_donations_v1';
+const LOCAL_EXPENSES_KEY = 'mahfil_2026_expenses_v1';
 const FIRESTORE_MIGRATED_KEY = 'mahfil_2026_firestore_migrated_v1';
 
 function loadLocalEntries(): DonationEntry[] {
@@ -81,6 +104,22 @@ function saveLocalEntries(entries: DonationEntry[]): void {
   localStorage.setItem(LOCAL_ENTRIES_KEY, JSON.stringify(entries));
 }
 
+function loadLocalExpenses(): ExpenseEntry[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_EXPENSES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ExpenseEntry[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalExpenses(expenses: ExpenseEntry[]): void {
+  localStorage.setItem(LOCAL_EXPENSES_KEY, JSON.stringify(expenses));
+}
+
 function getSheetStorageKey(email: string | null | undefined): string {
   return `mahfil_sheet_config_${(email || 'default').toLowerCase()}`;
 }
@@ -100,20 +139,21 @@ function loadSavedSheetConfig(email: string | null | undefined): SheetConfig | n
 }
 
 export default function App() {
-  // Mahfil 2026 password lock state
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isSessionUnlocked());
 
-  // Instant in-app donation records (always saved in localStorage)
-  const [entries, setEntries] = useState<DonationEntry[]>(() => loadLocalEntries());
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('collection');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('donation');
+  const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>('list');
 
-  // Optional Google Sheets backup auth & config state
+  const [entries, setEntries] = useState<DonationEntry[]>(() => loadLocalEntries());
+  const [expenses, setExpenses] = useState<ExpenseEntry[]>(() => loadLocalExpenses());
+
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [sheetConfig, setSheetConfig] = useState<SheetConfig | null>(null);
 
-  // UI & Sync states
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -122,26 +162,28 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [mobileTab, setMobileTab] = useState<MobileTab>('entry');
-  const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>('list');
-
-  // Filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('');
   const [selectedCollector, setSelectedCollector] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
 
-  // Edit / Delete / Undo Paid modal states
+  const [expenseSearchQuery, setExpenseSearchQuery] = useState('');
+  const [selectedExpenseCategory, setSelectedExpenseCategory] = useState('');
+
   const [editingEntry, setEditingEntry] = useState<DonationEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<DonationEntry | null>(null);
+  const [deletingExpense, setDeletingExpense] = useState<ExpenseEntry | null>(null);
   const [undoPaidTarget, setUndoPaidTarget] = useState<DonationEntry | null>(null);
   const [isMutatingRow, setIsMutatingRow] = useState(false);
 
-  // Persist entries to localStorage cache on every change
   useEffect(() => {
     saveLocalEntries(entries);
   }, [entries]);
 
-  // Real-time Firebase Firestore sync across all phones
+  useEffect(() => {
+    saveLocalExpenses(expenses);
+  }, [expenses]);
+
   useEffect(() => {
     if (!isUnlocked) return;
 
@@ -154,7 +196,7 @@ export default function App() {
       }
     });
 
-    const unsubscribe = subscribeDonations(
+    const unsubscribeDonations = subscribeDonations(
       (cloudEntries, fromCache) => {
         if (cancelled) return;
 
@@ -194,9 +236,23 @@ export default function App() {
       }
     );
 
+    const unsubscribeExpenses = subscribeExpenses(
+      (cloudExpenses, fromCache) => {
+        if (cancelled) return;
+        if (!fromCache || cloudExpenses.length > 0) {
+          setExpenses(cloudExpenses);
+        }
+      },
+      (err) => {
+        if (cancelled) return;
+        console.error('Expense subscription error:', err);
+      }
+    );
+
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribeDonations();
+      unsubscribeExpenses();
     };
   }, [isUnlocked]);
 
@@ -216,7 +272,6 @@ export default function App() {
     );
   }, []);
 
-  // Listen to optional Google backup auth state
   useEffect(() => {
     const unsubscribe = initAuth(
       (signedInUser, accessToken) => {
@@ -311,7 +366,6 @@ export default function App() {
     setSheetConfig(null);
   };
 
-  // Instant in-app save + automatic background backup to Google Sheet if connected
   const handleAddDonation = async (values: DonationFormValues) => {
     setIsSubmitting(true);
     setSyncError(null);
@@ -340,7 +394,6 @@ export default function App() {
         ? formatTaka(newEntry.amount)
         : `কাজের টাকা ${formatTaka(newEntry.workAmount)}`;
 
-    // 1. Save immediately in the app & Firebase Firestore
     setEntries((prev) => [newEntry, ...prev]);
 
     try {
@@ -357,7 +410,6 @@ export default function App() {
       }
     }
 
-    // 2. Auto-backup to Google Sheets if connected
     if (token && sheetConfig) {
       try {
         const rowNumber = await appendDonationEntry(token, sheetConfig, newEntry);
@@ -392,7 +444,45 @@ export default function App() {
     }
   };
 
-  // Import scanned items from khata/list photo
+  const handleAddExpense = async (values: ExpenseFormValues) => {
+    setIsSubmitting(true);
+    setSyncError(null);
+
+    const nextSerial = expenses.length + 1;
+    const newExpense: ExpenseEntry = {
+      localId:
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: `E-${String(nextSerial).padStart(3, '0')}`,
+      dateTime: formatCurrentDateTime(),
+      title: values.title.trim(),
+      category: values.category.trim(),
+      amount: values.amount,
+      spender: values.spender.trim(),
+      note: values.note.trim(),
+      createdAtMs: Date.now(),
+    };
+
+    setExpenses((prev) => [newExpense, ...prev]);
+
+    try {
+      await saveExpenseToFirestore(newExpense);
+      showToast(`${newExpense.title} — ${formatTaka(newExpense.amount)} খরচ জমা হয়েছে!`);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        setSyncError(
+          'Firebase Firestore Rules অনুমতি না থাকায় খরচ অন্য ফোনে সিঙ্ক হয়নি, তবে এই ফোনে সেভ হয়েছে।'
+        );
+      } else {
+        setSyncError('খরচ সেভ হয়েছে, তবে অনলাইন Firebase সিঙ্কে সমস্যা হয়েছে।');
+      }
+      showToast(`${newExpense.title} — ${formatTaka(newExpense.amount)} খরচ সেভ হয়েছে!`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleImportScannedDonations = async (
     items: ScannedDonationItem[],
     collectorName: string
@@ -420,7 +510,6 @@ export default function App() {
       createdAtMs: baseNowMs + idx,
     }));
 
-    // Display newest imported entries at the top
     const reversedForTop = [...newEntries].reverse();
     setEntries((prev) => [...reversedForTop, ...prev]);
 
@@ -471,11 +560,11 @@ export default function App() {
       showToast(`খাতা থেকে ${newEntries.length} টি এন্ট্রি তালিকায় যোগ হয়েছে!`);
     }
 
+    setWorkspaceMode('collection');
     setMobileTab('list');
     setDesktopRightTab('list');
   };
 
-  // 1-Click backup all unsynced local entries to Google Sheets
   const handleBackupAllPending = async () => {
     if (!token || !sheetConfig) {
       setIsBackupModalOpen(true);
@@ -525,7 +614,6 @@ export default function App() {
     }
   };
 
-  // Pull & merge entries from Google Sheet into the app without losing unsynced local entries
   const handlePullFromSheet = async () => {
     if (!token || !sheetConfig) {
       setIsBackupModalOpen(true);
@@ -564,7 +652,6 @@ export default function App() {
     setIsMutatingRow(true);
     setSyncError(null);
     try {
-      // Update in Google Sheet if already synced and connected
       if (token && sheetConfig && updated.syncedToSheet && updated.rowNumber) {
         await updateDonationRow(token, sheetConfig, updated);
       }
@@ -616,7 +703,6 @@ export default function App() {
       if (token && sheetConfig && target.syncedToSheet && target.rowNumber) {
         await deleteDonationRow(token, sheetConfig, target.rowNumber);
         await deleteDonationFromFirestore(target.localId);
-        // Re-fetch synced rows so remaining sheet rowNumbers stay exact
         const sheetRows = await fetchDonations(token, sheetConfig);
         const nowBase = Date.now();
         const preparedRows = sheetRows.map((row, idx) => ({
@@ -649,14 +735,28 @@ export default function App() {
     }
   };
 
+  const handleConfirmDeleteExpense = async () => {
+    if (!deletingExpense) return;
+    setIsMutatingRow(true);
+    setSyncError(null);
+    try {
+      await deleteExpenseFromFirestore(deletingExpense.localId);
+      setExpenses((prev) => prev.filter((item) => item.localId !== deletingExpense.localId));
+      setDeletingExpense(null);
+      showToast('খরচের এন্ট্রি মুছে ফেলা হয়েছে।');
+    } catch {
+      setSyncError('খরচের এন্ট্রি মুছে ফেলতে সমস্যা হয়েছে।');
+    } finally {
+      setIsMutatingRow(false);
+    }
+  };
+
   const handleTogglePaidClick = (entry: DonationEntry) => {
     if (entry.paid) {
-      // Already marked paid -> show small popup asking if clicked by mistake
       setUndoPaidTarget(entry);
       return;
     }
 
-    // 1-click mark as Paid (turns donor name & amount red + shows টাকা প্রদান করেছেন)
     const updatedEntry: DonationEntry = { ...entry, paid: true };
     setEntries((prev) =>
       prev.map((item) => (item.localId === entry.localId ? updatedEntry : item))
@@ -711,10 +811,14 @@ export default function App() {
     const paidCount = entries.filter((e) => e.paid).length;
     const unpaidAmount = grandTotal - paidAmount;
     const unpaidCount = entries.length - paidCount;
-    const workEntryCount = entries.filter((e) => (Number(e.workAmount) || 0) > 0).length;
-    const villageCount = new Set(entries.map((e) => e.village).filter(Boolean)).size;
-    const collectorCount = new Set(entries.map((e) => e.collector).filter(Boolean)).size;
     const unsyncedCount = entries.filter((e) => !e.syncedToSheet).length;
+
+    const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
+    const netBalance = grandTotal - totalExpense;
+    const cashInHand = paidAmount - totalExpense;
+    const collectionRate =
+      grandTotal > 0 ? Math.min(100, Math.round((paidAmount / grandTotal) * 100)) : 0;
+
     return {
       mahfilTotal,
       grandTotal,
@@ -723,20 +827,26 @@ export default function App() {
       unpaidAmount,
       unpaidCount,
       totalWorkAmount,
-      workEntryCount,
       donorCount: entries.length,
-      villageCount,
-      collectorCount,
       unsyncedCount,
+      totalExpense,
+      expenseCount: expenses.length,
+      netBalance,
+      cashInHand,
+      collectionRate,
     };
-  }, [entries]);
+  }, [entries, expenses]);
 
   const knownCollectors = useMemo(
     () => Array.from(new Set(entries.map((e) => e.collector).filter(Boolean))),
     [entries]
   );
 
-  // Only Mahfil 2026 password screen gates entry into the app
+  const knownSpenders = useMemo(
+    () => Array.from(new Set(expenses.map((e) => e.spender).filter(Boolean))),
+    [expenses]
+  );
+
   if (!isUnlocked) {
     return (
       <SignedOutLanding
@@ -752,56 +862,73 @@ export default function App() {
   const isSheetReady = Boolean(token && sheetConfig);
 
   return (
-    <div className="min-h-dvh bg-[#F6F7F5] pb-[68px] lg:pb-10">
-      {/* Top Bar (3-zone contract on desktop, compact 48px bar on mobile) */}
-      <header className="bg-white border-b border-stone-200/90">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 h-12 lg:h-16 flex items-center justify-between gap-4 lg:gap-8">
+    <div className="min-h-dvh pb-[76px] lg:pb-12">
+      {/* Royal Sapphire & Midnight Indigo Header */}
+      <header className="sticky top-0 z-30 bg-brand-gradient text-white border-b border-white/10 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.55)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-13 lg:h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Title */}
-          <span className="text-base sm:text-lg font-bold tracking-tight text-stone-900 whitespace-nowrap shrink-0">
+          <span className="font-display text-lg lg:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
             Mahfil 2026
           </span>
 
-          {/* Zone 2: Clean Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-stone-600">
+          {/* Zone 2: Clean Single-line Desktop Navigation */}
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-blue-100/85">
             <button
               type="button"
-              onClick={() => setDesktopRightTab('list')}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                desktopRightTab === 'list'
-                  ? 'border-emerald-800 text-stone-900 font-semibold'
-                  : 'border-transparent hover:text-stone-900'
+              onClick={() => {
+                setWorkspaceMode('collection');
+                setDesktopRightTab('list');
+              }}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                workspaceMode === 'collection' && desktopRightTab === 'list'
+                  ? 'text-white font-bold underline decoration-sky-400 decoration-2 underline-offset-8'
+                  : 'hover:text-white'
               }`}
             >
-              আদায়ের তালিকা
+              চাঁদার তালিকা
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceMode('expense');
+                setDesktopRightTab('list');
+              }}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                workspaceMode === 'expense' && desktopRightTab === 'list'
+                  ? 'text-white font-bold underline decoration-rose-400 decoration-2 underline-offset-8'
+                  : 'hover:text-white'
+              }`}
+            >
+              খরচের তালিকা
             </button>
             <button
               type="button"
               onClick={() => setDesktopRightTab('summary')}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 desktopRightTab === 'summary'
-                  ? 'border-emerald-800 text-stone-900 font-semibold'
-                  : 'border-transparent hover:text-stone-900'
+                  ? 'text-white font-bold underline decoration-amber-300 decoration-2 underline-offset-8'
+                  : 'hover:text-white'
               }`}
             >
-              গ্রাম ও আদায়কারী হিসাব
+              সম্পূর্ণ হিসাব
             </button>
             <button
               type="button"
               onClick={handleLockApp}
-              className="py-1 border-b-2 border-transparent hover:text-stone-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="py-1 whitespace-nowrap shrink-0 text-blue-200/80 hover:text-white transition-colors cursor-pointer"
             >
               লক করুন
             </button>
           </nav>
 
-          {/* Zone 3: Single Primary Action (Google Sheet Backup) */}
+          {/* Zone 3: Single Primary Action */}
           <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={() => setIsBackupModalOpen(true)}
-              className="h-9 lg:h-10 px-3 lg:px-3.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-9 lg:h-10 px-3.5 lg:px-4 rounded-xl bg-white hover:bg-blue-50 active:scale-[0.98] text-slate-900 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
               <span>
                 {stats.unsyncedCount > 0
                   ? `Sheet ব্যাকআপ (${stats.unsyncedCount})`
@@ -813,46 +940,25 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-2.5 lg:pt-5 space-y-2.5 lg:space-y-5">
-        {/* Clean Unboxed Backup Status Line (Hidden on mobile Entry tab to keep form in 1 screen) */}
-        <div
-          className={`${
-            mobileTab === 'entry' ? 'hidden lg:flex' : 'flex'
-          } flex-wrap items-center justify-between gap-2 text-xs text-stone-600`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-            <span className="font-semibold text-stone-900">মাহফিল ফান্ড কালেকশন</span>
-            <span aria-hidden="true">·</span>
-            {isSheetReady && sheetConfig ? (
-              <span>
-                ব্যাকআপ শিট: <strong className="text-emerald-800">{sheetConfig.spreadsheetTitle}</strong>
-              </span>
-            ) : (
-              <span>Google Sheet ব্যাকআপ সংযুক্ত নয়</span>
-            )}
-          </div>
-
-          {isSheetReady && stats.unsyncedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleBackupAllPending()}
-              disabled={isBackingUp}
-              className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{isBackingUp ? 'ব্যাকআপ হচ্ছে...' : 'বাকিগুলো এখনই ব্যাকআপ করুন'}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Toast Notification */}
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 lg:pt-6 space-y-3 lg:space-y-5">
+        {/* Floating Toast Notification */}
         {toastMessage && (
           <div
             role="status"
-            className="flex items-center gap-2.5 rounded-xl bg-emerald-900 text-white px-4 py-3 text-sm font-medium shadow-sm"
+            className="animate-toast-enter fixed bottom-[74px] left-3 right-3 sm:left-auto sm:right-6 lg:bottom-6 sm:max-w-sm z-50 flex items-center justify-between gap-2.5 rounded-xl bg-brand-gradient text-white px-4 py-3 text-xs sm:text-sm font-medium shadow-xl border border-white/15"
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" aria-hidden="true" />
-            <span>{toastMessage}</span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-sky-300" aria-hidden="true" />
+              <span className="leading-snug">{toastMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToastMessage(null)}
+              aria-label="বিজ্ঞপ্তি বন্ধ করুন"
+              className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-blue-200 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -860,227 +966,399 @@ export default function App() {
         {syncError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
+            className="animate-panel-fade flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800"
           >
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" aria-hidden="true" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
               <span>{syncError}</span>
             </div>
             <button
               type="button"
               onClick={() => setSyncError(null)}
-              className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-red-200 text-xs font-semibold text-red-800 hover:bg-red-100 cursor-pointer"
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer"
             >
               বন্ধ করুন
             </button>
           </div>
         )}
 
-        {/* Mobile Compact 1-Line Total Strip on Entry Tab (keeps form inside 1 phone screen) */}
-        {mobileTab === 'entry' && (
-          <div className="lg:hidden flex items-center justify-between gap-2 bg-white rounded-xl border border-stone-200/90 px-3.5 py-2">
-            <div className="flex items-baseline gap-1.5 min-w-0">
-              <span className="text-xs font-medium text-stone-500">মোট</span>
-              <span className="text-base font-bold font-num text-emerald-800 truncate">
-                {formatTaka(stats.grandTotal)}
+        {/* Mobile Compact Live Balance Card on Entry Tabs */}
+        {(mobileTab === 'donation' || mobileTab === 'expense') && (
+          <button
+            type="button"
+            onClick={() => setMobileTab('summary')}
+            className="lg:hidden w-full flex items-center justify-between gap-2 bg-royal-gradient text-white rounded-xl px-3.5 py-2.5 shadow-sm active:scale-[0.99] transition-all cursor-pointer text-left"
+          >
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[11px] font-medium text-sky-200">ব্যালেন্স</span>
+              <span
+                className={`text-sm font-extrabold font-num truncate ${
+                  stats.netBalance >= 0 ? 'text-amber-300' : 'text-rose-300'
+                }`}
+              >
+                {formatTaka(stats.netBalance)}
               </span>
-              {stats.totalWorkAmount > 0 && (
-                <span className="text-[11px] font-medium text-stone-500 truncate">
-                  · কাজ <strong className="font-num text-stone-800">{formatTaka(stats.totalWorkAmount)}</strong>
-                </span>
-              )}
+              <span className="text-[11px] text-slate-300 truncate">
+                · আদায় <strong className="font-num text-white">{formatTaka(stats.grandTotal)}</strong> · খরচ{' '}
+                <strong className="font-num text-rose-300">{formatTaka(stats.totalExpense)}</strong>
+              </span>
             </div>
-            <span className="text-xs text-stone-600 font-medium whitespace-nowrap shrink-0">
-              <span className="font-num font-semibold text-stone-900">{stats.donorCount}</span> জন
-            </span>
-          </div>
+            <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+          </button>
         )}
 
-        {/* Full KPI Summary Strip (Always visible on Desktop, and on Mobile List/Summary tabs) */}
+        {/* Executive Gradient KPI Card System */}
         <section
-          aria-label="মোট হিসাবের সারসংক্ষেপ"
-          className={`${
-            mobileTab === 'entry' ? 'hidden lg:grid' : 'grid'
-          } grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4`}
+          aria-label="আর্থিক সারসংক্ষেপ ও ব্যালেন্স"
+          className={mobileTab === 'summary' ? 'block' : 'hidden lg:block'}
         >
-          <div className="bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
-            <p className="text-xs font-medium text-stone-500">মোট আদায়</p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-emerald-800 truncate">
-              {formatTaka(stats.grandTotal)}
-            </p>
-            <p className="text-[11px] text-stone-500 mt-0.5 truncate">
-              {stats.totalWorkAmount > 0 ? (
-                <>
-                  মাহফিল <strong className="font-num text-stone-700">{formatTaka(stats.mahfilTotal)}</strong> · কাজ{' '}
-                  <strong className="font-num text-stone-700">{formatTaka(stats.totalWorkAmount)}</strong>
-                </>
-              ) : (
-                `${stats.villageCount} গ্রাম · ${stats.collectorCount} আদায়কারী`
-              )}
-            </p>
-          </div>
-          <div className="bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
-            <p className="text-xs font-medium text-stone-500">মোট কতজন দিয়েছে</p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-stone-900">
-              {stats.donorCount} <span className="text-base font-semibold text-stone-600">জন</span>
-            </p>
-            <p className="text-[11px] text-stone-500 mt-0.5">
-              সর্বমোট তালিকাভুক্ত দাতা
-            </p>
-          </div>
-          <div className="bg-white rounded-2xl border border-red-200/80 p-4 sm:p-5">
-            <p className="text-xs font-medium text-red-700">প্রদান করেছে</p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-red-700 truncate">
-              {formatTaka(stats.paidAmount)}
-            </p>
-            <p className="text-[11px] text-stone-600 mt-0.5">
-              <span className="font-num font-semibold text-red-700">{stats.paidCount}</span> জন প্রদান করেছে
-            </p>
-          </div>
-          <div className="bg-white rounded-2xl border border-amber-200/90 p-4 sm:p-5">
-            <p className="text-xs font-medium text-amber-800">বাকি আছে</p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-amber-700 truncate">
-              {formatTaka(stats.unpaidAmount)}
-            </p>
-            <p className="text-[11px] text-stone-600 mt-0.5">
-              <span className="font-num font-semibold text-amber-800">{stats.unpaidCount}</span> জন বাকি আছে
-            </p>
-          </div>
-          <div className="col-span-2 lg:col-span-1 bg-white rounded-2xl border border-stone-200/90 p-4 sm:p-5">
-            <p className="text-xs font-medium text-stone-500">কাজের টাকা</p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-num text-stone-900 truncate">
-              {formatTaka(stats.totalWorkAmount)}
-            </p>
-            <p className="text-[11px] text-stone-500 mt-0.5">
-              <span className="font-num font-semibold text-stone-800">{stats.workEntryCount}</span> জন কাজে দিয়েছেন
-            </p>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+            {/* Focal Anchor: Net Balance (Midnight Navy-Indigo Gradient Card) */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileTab('summary');
+                setDesktopRightTab('summary');
+              }}
+              className="col-span-2 lg:col-span-1 rounded-2xl p-4 sm:p-5 text-left bg-brand-gradient text-white shadow-[0_10px_24px_-10px_rgba(30,58,138,0.5)] hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-sky-200">নেট ব্যালেন্স</p>
+                <span className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+                  <Wallet className="w-3.5 h-3.5 text-sky-200" aria-hidden="true" />
+                </span>
+              </div>
+              <p
+                className={`mt-2 text-2xl sm:text-3xl font-extrabold font-num truncate ${
+                  stats.netBalance >= 0 ? 'text-white' : 'text-rose-300'
+                }`}
+              >
+                {formatTaka(stats.netBalance)}
+              </p>
+              <p className="text-[11px] text-blue-100/85 mt-1 truncate">
+                হাতে নগদ <strong className="font-num text-amber-300">{formatTaka(stats.cashInHand)}</strong>
+              </p>
+            </button>
+
+            {/* Total Collection (Sapphire Blue-Sky Gradient Card) */}
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceMode('collection');
+                setPaymentFilter('all');
+                setMobileTab('list');
+                setDesktopRightTab('list');
+              }}
+              className="rounded-2xl p-4 sm:p-5 text-left bg-collection-gradient text-white shadow-[0_10px_24px_-10px_rgba(37,99,235,0.45)] hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-blue-100">মোট আদায়</p>
+                <span className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-2xl font-extrabold font-num text-white truncate">
+                {formatTaka(stats.grandTotal)}
+              </p>
+              <p className="text-[11px] text-blue-100/90 mt-1">
+                <span className="font-num font-bold text-white">{stats.donorCount}</span> জন দাতা
+              </p>
+            </button>
+
+            {/* Total Expenses (Soft Coral-Rose Gradient Card) */}
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceMode('expense');
+                setMobileTab('list');
+                setDesktopRightTab('list');
+              }}
+              className="rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50 via-white to-white p-4 sm:p-5 text-left shadow-xs hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-rose-700">মোট খরচ</p>
+                <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-2xl font-extrabold font-num text-rose-600 truncate">
+                {formatTaka(stats.totalExpense)}
+              </p>
+              <p className="text-[11px] text-slate-600 mt-1">
+                <span className="font-num font-bold text-rose-700">{stats.expenseCount}</span> টি খাত
+              </p>
+            </button>
+
+            {/* Paid Amount (Soft Sky-Blue Card) */}
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceMode('collection');
+                setPaymentFilter('paid');
+                setMobileTab('list');
+                setDesktopRightTab('list');
+              }}
+              className="rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50/85 via-white to-white p-4 sm:p-5 text-left shadow-xs hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-sky-800">জমা প্রাপ্ত</p>
+                <span className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-2xl font-extrabold font-num text-sky-700 truncate">
+                {formatTaka(stats.paidAmount)}
+              </p>
+              <p className="text-[11px] text-slate-600 mt-1">
+                <span className="font-num font-bold text-sky-800">{stats.paidCount}</span> জন ({stats.collectionRate}%)
+              </p>
+            </button>
+
+            {/* Unpaid Amount (Soft Amber-Gold Card) */}
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceMode('collection');
+                setPaymentFilter('unpaid');
+                setMobileTab('list');
+                setDesktopRightTab('list');
+              }}
+              className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/85 via-white to-white p-4 sm:p-5 text-left shadow-xs hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-800">বাকি পাওনা</p>
+                <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-2xl font-extrabold font-num text-amber-700 truncate">
+                {formatTaka(stats.unpaidAmount)}
+              </p>
+              <p className="text-[11px] text-slate-600 mt-1">
+                <span className="font-num font-bold text-amber-800">{stats.unpaidCount}</span> জন বাকি
+              </p>
+            </button>
           </div>
         </section>
 
-        {/* Responsive Workspace Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Instant Entry Form */}
-          <div
-            className={`lg:col-span-5 ${
-              mobileTab === 'entry' ? 'block' : 'hidden lg:block'
-            }`}
-          >
-            <DonationEntryForm
-              defaultCollector={defaultCollectorName}
-              knownCollectors={knownCollectors}
-              onSubmit={handleAddDonation}
-              onOpenScan={() => setIsScanModalOpen(true)}
-              isSubmitting={isSubmitting}
-            />
+        {/* Desktop Workspace Toolbar */}
+        <div className="hidden lg:flex items-center justify-between gap-4 pt-1">
+          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('collection')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-bold transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                workspaceMode === 'collection'
+                  ? 'bg-collection-gradient text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>চাঁদা কালেকশন ({entries.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('expense')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-bold transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                workspaceMode === 'expense'
+                  ? 'bg-expense-gradient text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>মাহফিল খরচ ({expenses.length})</span>
+            </button>
           </div>
 
-          {/* Right Column: All Donor Names, Villages, Collectors, Amounts + Breakdown */}
+          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
+            <button
+              type="button"
+              onClick={() => setDesktopRightTab('list')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                desktopRightTab === 'list'
+                  ? 'bg-brand-gradient text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {workspaceMode === 'collection' ? 'আদায়ের তালিকা' : 'খরচের তালিকা'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopRightTab('summary')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                desktopRightTab === 'summary'
+                  ? 'bg-brand-gradient text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              সম্পূর্ণ হিসাব ও বিশ্লেষণ
+            </button>
+          </div>
+        </div>
+
+        {/* Responsive Workspace Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Entry Forms */}
           <div
-            className={`lg:col-span-7 space-y-5 ${
-              mobileTab !== 'entry' ? 'block' : 'hidden lg:block'
+            className={`lg:col-span-5 ${
+              mobileTab === 'donation' || mobileTab === 'expense'
+                ? 'block animate-panel-fade lg:animate-none'
+                : 'hidden lg:block'
             }`}
           >
-            {/* Desktop Segmented Control */}
-            <div className="hidden lg:flex items-center justify-between gap-4">
-              <div className="inline-flex items-center gap-1 p-1 bg-stone-200/70 rounded-xl">
+            <div className={mobileTab === 'donation' ? 'block lg:hidden' : 'hidden'}>
+              <DonationEntryForm
+                defaultCollector={defaultCollectorName}
+                knownCollectors={knownCollectors}
+                onSubmit={handleAddDonation}
+                onOpenScan={() => setIsScanModalOpen(true)}
+                isSubmitting={isSubmitting}
+              />
+            </div>
+
+            <div className={mobileTab === 'expense' ? 'block lg:hidden' : 'hidden'}>
+              <ExpenseEntryForm
+                defaultSpender={defaultCollectorName}
+                knownSpenders={knownSpenders}
+                onSubmit={handleAddExpense}
+                isSubmitting={isSubmitting}
+              />
+            </div>
+
+            <div className="hidden lg:block">
+              {workspaceMode === 'collection' ? (
+                <DonationEntryForm
+                  defaultCollector={defaultCollectorName}
+                  knownCollectors={knownCollectors}
+                  onSubmit={handleAddDonation}
+                  onOpenScan={() => setIsScanModalOpen(true)}
+                  isSubmitting={isSubmitting}
+                />
+              ) : (
+                <ExpenseEntryForm
+                  defaultSpender={defaultCollectorName}
+                  knownSpenders={knownSpenders}
+                  onSubmit={handleAddExpense}
+                  isSubmitting={isSubmitting}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: List & Total Analysis */}
+          <div
+            className={`lg:col-span-7 space-y-4 ${
+              mobileTab === 'list' || mobileTab === 'summary'
+                ? 'block animate-panel-fade lg:animate-none'
+                : 'hidden lg:block'
+            }`}
+          >
+            {/* Mobile List Mode Switcher */}
+            {mobileTab === 'list' && (
+              <div className="lg:hidden grid grid-cols-2 gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
                 <button
                   type="button"
-                  onClick={() => setDesktopRightTab('list')}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    desktopRightTab === 'list'
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
+                  onClick={() => setWorkspaceMode('collection')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    workspaceMode === 'collection'
+                      ? 'bg-collection-gradient text-white shadow-xs'
+                      : 'text-slate-600'
                   }`}
                 >
-                  আদায়ের তালিকা ({entries.length})
+                  চাঁদা আদায় ({entries.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDesktopRightTab('summary')}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    desktopRightTab === 'summary'
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
+                  onClick={() => setWorkspaceMode('expense')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    workspaceMode === 'expense'
+                      ? 'bg-expense-gradient text-white shadow-xs'
+                      : 'text-slate-600'
                   }`}
                 >
-                  গ্রাম ও আদায়কারী হিসাব
+                  মাহফিল খরচ ({expenses.length})
                 </button>
               </div>
-            </div>
+            )}
 
             {/* List View */}
             <div
               className={`${
                 mobileTab === 'list' ? 'block' : 'hidden'
-              } ${desktopRightTab === 'list' ? 'lg:block' : 'lg:hidden'}`}
+              } ${desktopRightTab === 'list' ? 'lg:block animate-panel-fade' : 'lg:hidden'}`}
             >
-              <CollectionList
-                entries={entries}
-                isLoading={isPulling}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                selectedVillage={selectedVillage}
-                onVillageFilterChange={setSelectedVillage}
-                selectedCollector={selectedCollector}
-                onCollectorFilterChange={setSelectedCollector}
-                onTogglePaidClick={handleTogglePaidClick}
-                onEditEntry={(entry) => setEditingEntry(entry)}
-                onDeleteEntry={(entry) => setDeletingEntry(entry)}
-                onExportCsv={() => exportDonationsToCsv(entries, 'Mahfil_2026_Collection')}
-                onOpenScan={() => setIsScanModalOpen(true)}
-              />
+              {workspaceMode === 'collection' ? (
+                <CollectionList
+                  entries={entries}
+                  isLoading={isPulling}
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  selectedVillage={selectedVillage}
+                  onVillageFilterChange={setSelectedVillage}
+                  selectedCollector={selectedCollector}
+                  onCollectorFilterChange={setSelectedCollector}
+                  paymentFilter={paymentFilter}
+                  onPaymentFilterChange={setPaymentFilter}
+                  onTogglePaidClick={handleTogglePaidClick}
+                  onEditEntry={(entry) => setEditingEntry(entry)}
+                  onDeleteEntry={(entry) => setDeletingEntry(entry)}
+                  onExportCsv={() => exportDonationsToCsv(entries, 'Mahfil_2026_Collection')}
+                  onOpenScan={() => setIsScanModalOpen(true)}
+                />
+              ) : (
+                <ExpenseList
+                  expenses={expenses}
+                  isLoading={false}
+                  searchQuery={expenseSearchQuery}
+                  onSearchChange={setExpenseSearchQuery}
+                  selectedCategory={selectedExpenseCategory}
+                  onCategoryFilterChange={setSelectedExpenseCategory}
+                  onDeleteExpense={(exp) => setDeletingExpense(exp)}
+                />
+              )}
             </div>
 
-            {/* Summary View + Downloads */}
+            {/* Summary Total Analysis + Downloads */}
             <div
-              className={`space-y-5 ${
+              className={`space-y-4 ${
                 mobileTab === 'summary' ? 'block' : 'hidden'
-              } ${desktopRightTab === 'summary' ? 'lg:block' : 'lg:hidden'}`}
+              } ${desktopRightTab === 'summary' ? 'lg:block animate-panel-fade' : 'lg:hidden'}`}
             >
               <SummaryBreakdown
                 entries={entries}
+                expenses={expenses}
                 onSelectVillageFilter={(village) => {
+                  setWorkspaceMode('collection');
                   setSelectedVillage(village);
                   setSelectedCollector('');
                   setMobileTab('list');
                   setDesktopRightTab('list');
                 }}
                 onSelectCollectorFilter={(collector) => {
+                  setWorkspaceMode('collection');
                   setSelectedCollector(collector);
                   setSelectedVillage('');
                   setMobileTab('list');
                   setDesktopRightTab('list');
                 }}
+                onSelectExpenseCategoryFilter={(category) => {
+                  setWorkspaceMode('expense');
+                  setSelectedExpenseCategory(category);
+                  setMobileTab('list');
+                  setDesktopRightTab('list');
+                }}
               />
 
-              {/* Download & Backup Section (Visible on both Mobile & Desktop inside Hishab) */}
-              <div className="bg-white rounded-2xl border border-stone-200/90 p-5 space-y-3">
+              {/* Download & Backup Card */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-sm font-bold text-stone-900">ডাউনলোড ও ব্যাকআপ</h3>
-                  <span className="text-xs text-stone-500">
-                    মোট <strong className="font-num text-stone-900">{stats.donorCount}</strong> জন দিয়েছে ·{' '}
-                    <strong className="font-num text-emerald-800">{formatTaka(stats.grandTotal)}</strong>
-                    {stats.totalWorkAmount > 0 && (
-                      <>
-                        {' '}
-                        (মাহফিল{' '}
-                        <strong className="font-num text-stone-800">
-                          {formatTaka(stats.mahfilTotal)}
-                        </strong>{' '}
-                        · কাজ{' '}
-                        <strong className="font-num text-stone-800">
-                          {formatTaka(stats.totalWorkAmount)}
-                        </strong>
-                        )
-                      </>
-                    )}
+                  <h3 className="text-sm font-bold text-slate-900">ডাউনলোড ও ব্যাকআপ</h3>
+                  <span className="text-xs text-slate-500">
+                    {isSheetReady && sheetConfig
+                      ? `শিট: ${sheetConfig.spreadsheetTitle}`
+                      : 'CSV / JSON / Google Sheet'}
                   </span>
                 </div>
-                <p className="text-xs text-stone-600">
-                  {isSheetReady && sheetConfig
-                    ? `সংযুক্ত Google Sheet: ${sheetConfig.spreadsheetTitle}`
-                    : 'অ্যাপের সব হিসাব শিট (CSV) বা JSON ফাইল হিসেবে ডাউনলোড করুন অথবা Google Sheet-এ ব্যাকআপ রাখুন।'}
-                </p>
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <button
                     type="button"
@@ -1088,10 +1366,10 @@ export default function App() {
                       exportDonationsToCsv(entries, 'Mahfil_2026_Collection');
                       showToast('শিট (CSV) ডাউনলোড শুরু হয়েছে।');
                     }}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs sm:text-sm font-semibold text-stone-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-blue-50/60 active:scale-[0.98] text-xs sm:text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    <Download className="w-4 h-4 text-emerald-800 shrink-0" aria-hidden="true" />
-                    <span>Sheet ডাউনলোড</span>
+                    <Download className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                    <span>Sheet (CSV)</span>
                   </button>
                   <button
                     type="button"
@@ -1099,23 +1377,23 @@ export default function App() {
                       exportDonationsToJson(entries, 'Mahfil_2026_Collection');
                       showToast('JSON ব্যাকআপ ডাউনলোড শুরু হয়েছে।');
                     }}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs sm:text-sm font-semibold text-stone-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-blue-50/60 active:scale-[0.98] text-xs sm:text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    <FileJson className="w-4 h-4 text-emerald-800 shrink-0" aria-hidden="true" />
-                    <span>JSON ডাউনলোড</span>
+                    <FileJson className="w-4 h-4 text-indigo-600 shrink-0" aria-hidden="true" />
+                    <span>JSON ব্যাকআপ</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsBackupModalOpen(true)}
-                    className="col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-brand-gradient hover:opacity-95 active:scale-[0.985] text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
-                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-                    <span>Google Sheet ব্যাকআপ</span>
+                    <FileSpreadsheet className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                    <span>Google Sheet ব্যাকআপ সেটিংস</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleLockApp}
-                    className="lg:hidden col-span-2 min-h-[44px] px-4 py-2 rounded-xl border border-stone-200 bg-stone-50 text-sm font-semibold text-stone-800 inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="lg:hidden col-span-2 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-[0.985] text-sm font-semibold text-slate-700 inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" aria-hidden="true" />
                     <span>অ্যাপ লক করুন</span>
@@ -1127,48 +1405,67 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Fixed Bottom Tab Bar */}
+      {/* Colored Royal Sapphire Mobile Bottom Navigation Bar */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-brand-gradient text-white border-t border-white/15 shadow-[0_-6px_24px_-8px_rgba(15,23,42,0.5)] pb-safe"
       >
-        <div className="grid grid-cols-3 h-14">
+        <div className="grid grid-cols-4 h-[58px] items-center px-1.5 gap-1">
           <button
             type="button"
-            onClick={() => setMobileTab('entry')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              mobileTab === 'entry'
-                ? 'text-emerald-800 font-bold'
-                : 'text-stone-500 font-medium'
+            onClick={() => {
+              setWorkspaceMode('collection');
+              setMobileTab('donation');
+            }}
+            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+              mobileTab === 'donation'
+                ? 'bg-sky-500 text-white font-bold shadow-sm'
+                : 'text-blue-100/75 hover:text-white font-medium'
             }`}
           >
-            <PlusCircle className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none">নতুন এন্ট্রি</span>
+            <PlusCircle className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[11px] leading-none">চাঁদা</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setWorkspaceMode('expense');
+              setMobileTab('expense');
+            }}
+            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+              mobileTab === 'expense'
+                ? 'bg-rose-500 text-white font-bold shadow-sm'
+                : 'text-blue-100/75 hover:text-white font-medium'
+            }`}
+          >
+            <Receipt className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[11px] leading-none">খরচ</span>
           </button>
 
           <button
             type="button"
             onClick={() => setMobileTab('list')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
               mobileTab === 'list'
-                ? 'text-emerald-800 font-bold'
-                : 'text-stone-500 font-medium'
+                ? 'bg-white text-slate-900 font-bold shadow-sm'
+                : 'text-blue-100/75 hover:text-white font-medium'
             }`}
           >
-            <List className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none">তালিকা ({entries.length})</span>
+            <List className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[11px] leading-none">তালিকা</span>
           </button>
 
           <button
             type="button"
             onClick={() => setMobileTab('summary')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            className={`h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
               mobileTab === 'summary'
-                ? 'text-emerald-800 font-bold'
-                : 'text-stone-500 font-medium'
+                ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                : 'text-blue-100/75 hover:text-white font-medium'
             }`}
           >
-            <PieChart className="w-5 h-5" aria-hidden="true" />
+            <PieChart className="w-[18px] h-[18px]" aria-hidden="true" />
             <span className="text-[11px] leading-none">হিসাব</span>
           </button>
         </div>
@@ -1197,7 +1494,7 @@ export default function App() {
         />
       )}
 
-      {/* Edit Row Modal (with explicit confirmation step) */}
+      {/* Edit Row Modal */}
       {editingEntry && (
         <EditEntryModal
           entry={editingEntry}
@@ -1217,7 +1514,81 @@ export default function App() {
         />
       )}
 
-      {/* Small Popup for Accidental Paid Click ("ভুলে চাপ লেগেছে?") */}
+      {/* Delete Expense Confirmation Modal */}
+      {deletingExpense && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="animate-sheet-enter bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-slate-200 p-6 shadow-lg space-y-5">
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto -mt-2 mb-1 sm:hidden" aria-hidden="true" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">খরচের এন্ট্রি মুছে ফেলবেন?</h3>
+                  <p className="text-xs text-slate-500">এই খরচের এন্ট্রিটি স্থায়ীভাবে মুছে যাবে।</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingExpense(null)}
+                disabled={isMutatingRow}
+                aria-label="বন্ধ করুন"
+                className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5 text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">খাত:</span>
+                <span className="font-semibold text-slate-900">{deletingExpense.title}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">ক্যাটাগরি:</span>
+                <span className="font-medium text-slate-800">{deletingExpense.category}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">পরিমাণ:</span>
+                <span className="font-num font-bold text-rose-600">{formatTaka(deletingExpense.amount)}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isMutatingRow}
+                onClick={() => setDeletingExpense(null)}
+                className="min-h-[46px] px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={isMutatingRow}
+                onClick={() => void handleConfirmDeleteExpense()}
+                className="min-h-[46px] px-5 py-2 rounded-xl bg-expense-gradient hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+              >
+                {isMutatingRow ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>মুছে ফেলা হচ্ছে...</span>
+                  </>
+                ) : (
+                  <span>নিশ্চিত মুছুন</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Undo Paid Modal */}
       {undoPaidTarget && (
         <UndoPaidModal
           entry={undoPaidTarget}

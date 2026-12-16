@@ -72,7 +72,8 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-stone-200 max-h-[92vh] overflow-y-auto p-6 shadow-lg">
+      <div className="animate-sheet-enter bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-stone-200 max-h-[92vh] overflow-y-auto p-6 shadow-lg">
+        <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto mb-3 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200">
           <h3 className="text-lg font-bold text-stone-900">
             {step === 'edit' ? 'তথ্য সম্পাদনা করুন' : 'গুগল শিট আপডেট নিশ্চিত করুন'}

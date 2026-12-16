@@ -14,7 +14,7 @@ import {
   writeBatch,
   DocumentData,
 } from 'firebase/firestore';
-import { DonationEntry } from '../types';
+import { DonationEntry, ExpenseEntry } from '../types';
 
 const mahfilFirebaseConfig = {
   apiKey: 'AIzaSyAVOdh9HGtHNSdbrn_Mn-8VVeKwbcP6Ayg',
@@ -28,6 +28,7 @@ const mahfilFirebaseConfig = {
 
 const FIRESTORE_APP_NAME = 'mahfil-firestore';
 const DONATIONS_COLLECTION = 'donations';
+const EXPENSES_COLLECTION = 'expenses';
 const QUERY_LIMIT = 500;
 const BATCH_CHUNK_SIZE = 400;
 
@@ -288,6 +289,89 @@ export async function deleteDonationFromFirestore(localId: string): Promise<void
   const path = `${DONATIONS_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, DONATIONS_COLLECTION, docId));
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function toExpensePayload(entry: ExpenseEntry, fallbackCreatedAtMs?: number) {
+  const docId = sanitizeDocId(entry.localId);
+  const createdAtMs =
+    typeof entry.createdAtMs === 'number' && Number.isFinite(entry.createdAtMs) && entry.createdAtMs > 0
+      ? Math.round(entry.createdAtMs)
+      : fallbackCreatedAtMs || Date.now();
+
+  const payload: Record<string, unknown> = {
+    localId: docId,
+    id: clampString(entry.id, 40, 'E-001') || 'E-001',
+    dateTime: clampString(entry.dateTime, 80),
+    title: clampString(entry.title, 120) || 'খরচ',
+    category: clampString(entry.category, 100) || 'অন্যান্য',
+    amount: clampInt(entry.amount),
+    spender: clampString(entry.spender, 100) || 'কমেটি',
+    note: clampString(entry.note, 300),
+    createdAtMs,
+  };
+
+  return { docId, payload };
+}
+
+function fromExpenseDoc(docId: string, data: DocumentData): ExpenseEntry {
+  return {
+    localId: typeof data.localId === 'string' && data.localId ? data.localId : docId,
+    id: typeof data.id === 'string' ? data.id : 'E-001',
+    dateTime: typeof data.dateTime === 'string' ? data.dateTime : '',
+    title: typeof data.title === 'string' ? data.title : '',
+    category: typeof data.category === 'string' && data.category ? data.category : 'অন্যান্য',
+    amount: clampInt(data.amount),
+    spender: typeof data.spender === 'string' && data.spender ? data.spender : 'কমেটি',
+    note: typeof data.note === 'string' ? data.note : '',
+    createdAtMs:
+      typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)
+        ? data.createdAtMs
+        : undefined,
+  };
+}
+
+export function subscribeExpenses(
+  onData: (entries: ExpenseEntry[], fromCache: boolean) => void,
+  onError: (err: Error) => void
+): () => void {
+  const expensesQuery = query(
+    collection(db, EXPENSES_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(QUERY_LIMIT)
+  );
+
+  return onSnapshot(
+    expensesQuery,
+    (snapshot) => {
+      const items = snapshot.docs.map((docSnap) =>
+        fromExpenseDoc(docSnap.id, docSnap.data())
+      );
+      onData(items, snapshot.metadata.fromCache);
+    },
+    (error) => {
+      onError(handleFirestoreError(error, OperationType.LIST, EXPENSES_COLLECTION));
+    }
+  );
+}
+
+export async function saveExpenseToFirestore(entry: ExpenseEntry): Promise<void> {
+  const { docId, payload } = toExpensePayload(entry);
+  const path = `${EXPENSES_COLLECTION}/${docId}`;
+  try {
+    await setDoc(doc(db, EXPENSES_COLLECTION, docId), payload, { merge: true });
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteExpenseFromFirestore(localId: string): Promise<void> {
+  const docId = sanitizeDocId(localId);
+  const path = `${EXPENSES_COLLECTION}/${docId}`;
+  try {
+    await deleteDoc(doc(db, EXPENSES_COLLECTION, docId));
   } catch (error) {
     throw handleFirestoreError(error, OperationType.DELETE, path);
   }

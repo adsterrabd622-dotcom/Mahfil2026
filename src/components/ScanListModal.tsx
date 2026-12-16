@@ -271,7 +271,8 @@ export const ScanListModal: React.FC<ScanListModalProps> = ({
       aria-modal="true"
       aria-labelledby="scan-modal-title"
     >
-      <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-stone-200 max-h-[92dvh] flex flex-col overflow-hidden">
+      <div className="animate-sheet-enter w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-stone-200 max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" aria-hidden="true" />
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-stone-200 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
