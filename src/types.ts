@@ -16,6 +16,8 @@ export const PRESET_EXPENSE_CATEGORIES = [
   'অন্যান্য',
 ] as const;
 
+export type PaymentMethod = 'cash' | 'bkash' | 'nagad';
+
 export interface DonationEntry {
   localId: string;
   rowNumber?: number; // 1-indexed Google Sheet row number when backed up
@@ -28,6 +30,8 @@ export interface DonationEntry {
   collector: string;
   note: string;
   paid: boolean;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
   syncedToSheet: boolean;
   createdAtMs?: number;
 }
@@ -40,6 +44,16 @@ export interface ExpenseEntry {
   category: string;
   amount: number;
   spender: string;
+  note: string;
+  createdAtMs?: number;
+}
+
+export interface WalletTransfer {
+  localId: string;
+  fromMethod: 'bkash' | 'nagad';
+  toMethod: 'cash';
+  amount: number;
+  dateTime: string;
   note: string;
   createdAtMs?: number;
 }

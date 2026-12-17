@@ -45,6 +45,8 @@ service cloud.firestore {
           'collector',
           'note',
           'paid',
+          'paymentMethod',
+          'paymentRef',
           'syncedToSheet',
           'rowNumber',
           'createdAtMs'
@@ -60,6 +62,8 @@ service cloud.firestore {
         && data.collector is string && data.collector.size() >= 1 && data.collector.size() <= 100
         && data.note is string && data.note.size() <= 300
         && data.paid is bool
+        && (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['cash', 'bkash', 'nagad'])
+        && (!('paymentRef' in data) || data.paymentRef is string && data.paymentRef.size() <= 120)
         && data.syncedToSheet is bool
         && (!('rowNumber' in data) || data.rowNumber == null || (data.rowNumber is int && data.rowNumber >= 2))
         && data.createdAtMs is int && data.createdAtMs > 0;
@@ -87,10 +91,32 @@ service cloud.firestore {
           'collector',
           'note',
           'paid',
+          'paymentMethod',
+          'paymentRef',
           'syncedToSheet',
           'rowNumber'
         ]);
       allow delete: if isValidId(donationId);
+    }
+
+    // Shared Mahfil 2026 expense entries
+    match /expenses/{expenseId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(expenseId)
+        && incoming().localId == expenseId
+        && incoming().amount is int && incoming().amount >= 0 && incoming().amount <= 100000000;
+      allow delete: if isValidId(expenseId);
+    }
+
+    // Shared Mahfil 2026 wallet transfers (bKash / Nagad -> Cash)
+    match /wallet_transfers/{transferId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(transferId)
+        && incoming().localId == transferId
+        && incoming().fromMethod in ['bkash', 'nagad']
+        && incoming().toMethod == 'cash'
+        && incoming().amount is int && incoming().amount > 0 && incoming().amount <= 100000000;
+      allow delete: if isValidId(transferId);
     }
   }
 }

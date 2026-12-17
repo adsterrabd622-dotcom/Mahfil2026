@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
   Pencil,
@@ -8,6 +8,8 @@ import {
   Download,
   Check,
   Camera,
+  MoreVertical,
+  MessageSquareText,
 } from 'lucide-react';
 import { DonationEntry, PRESET_VILLAGES } from '../types';
 import { formatTaka } from '../utils/format';
@@ -28,6 +30,7 @@ interface CollectionListProps {
   onTogglePaidClick: (entry: DonationEntry) => void;
   onEditEntry: (entry: DonationEntry) => void;
   onDeleteEntry: (entry: DonationEntry) => void;
+  onCopySms: (entry: DonationEntry) => void;
   onExportCsv: () => void;
   onOpenScan: () => void;
 }
@@ -46,15 +49,47 @@ export const CollectionList: React.FC<CollectionListProps> = ({
   onTogglePaidClick,
   onEditEntry,
   onDeleteEntry,
+  onCopySms,
   onExportCsv,
   onOpenScan,
 }) => {
   const [internalPaymentFilter, setInternalPaymentFilter] = useState<PaymentFilter>('all');
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
   const paymentFilter = controlledPaymentFilter ?? internalPaymentFilter;
   const setPaymentFilter = (next: PaymentFilter) => {
     setInternalPaymentFilter(next);
     onPaymentFilterChange?.(next);
   };
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsMenuOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isMenuOpen]);
 
   const allVillages = Array.from(
     new Set([
@@ -86,189 +121,244 @@ export const CollectionList: React.FC<CollectionListProps> = ({
   );
   const paidCount = entries.filter((e) => e.paid).length;
   const unpaidCount = entries.length - paidCount;
-  const hasFilters = Boolean(
-    searchQuery || selectedVillage || selectedCollector || paymentFilter !== 'all'
+  const hasMenuFilters = Boolean(
+    selectedVillage || selectedCollector || paymentFilter !== 'all'
   );
+  const hasFilters = Boolean(searchQuery || hasMenuFilters);
+
+  const activeFilterSummary = [
+    paymentFilter === 'paid' ? 'প্রদানকৃত' : paymentFilter === 'unpaid' ? 'বাকি' : '',
+    selectedVillage,
+    selectedCollector,
+  ].filter(Boolean);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-10px_rgba(30,58,138,0.08)] overflow-hidden">
-      {/* Filter Toolbar */}
-      <div className="p-4 sm:p-5 border-b border-slate-200/80 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">আদায়ের তালিকা</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-10px_rgba(30,58,138,0.08)]">
+      {/* Compact Header Toolbar */}
+      <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-b border-slate-200/80 space-y-2.5 rounded-t-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-[15px] sm:text-lg font-bold text-slate-900 leading-tight">
+              আদায়ের তালিকা
+            </h2>
+            <p className="text-[11.5px] sm:text-xs text-slate-500 mt-0.5 truncate">
               <span>{filteredEntries.length} জন দাতা</span>
               <span className="mx-1.5" aria-hidden="true">·</span>
-              <span className="font-num font-semibold text-blue-700">
+              <span className="font-num font-bold text-blue-700">
                 মোট {formatTaka(filteredTotal)}
               </span>
-              <span className="mx-1.5" aria-hidden="true">·</span>
-              <span>পরিশোধ করলে নামে ক্লিক করুন</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* 3-Dot Action & Filter Menu */}
+          <div className="relative shrink-0" ref={menuContainerRef}>
             <button
               type="button"
-              onClick={onOpenScan}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50/80 hover:bg-blue-100/80 active:scale-[0.97] text-xs font-bold text-blue-800 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+              onClick={() => setIsMenuOpen((prev) => !prev)}
+              aria-label="ফিল্টার ও অন্যান্য অপশন"
+              aria-expanded={isMenuOpen}
+              className={`relative min-h-[38px] min-w-[38px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer ${
+                isMenuOpen || hasMenuFilters
+                  ? 'bg-collection-gradient border-transparent text-white shadow-xs'
+                  : 'bg-slate-50 border-slate-200/90 text-slate-700 hover:bg-slate-100'
+              }`}
             >
-              <Camera className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
-              <span>খাতা স্ক্যান</span>
+              <MoreVertical className="w-4 h-4" aria-hidden="true" />
+              {hasMenuFilters && !isMenuOpen && (
+                <span className="w-2 h-2 rounded-full bg-amber-300 ring-2 ring-blue-600 absolute -top-0.5 -right-0.5" />
+              )}
             </button>
 
-            {entries.length > 0 && (
-              <button
-                type="button"
-                onClick={onExportCsv}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 active:scale-[0.97] text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>CSV</span>
-              </button>
+            {isMenuOpen && (
+              <div className="animate-panel-fade absolute right-0 top-full mt-2 w-[min(328px,calc(100vw-2rem))] rounded-2xl bg-white border border-slate-200/90 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.28)] p-3.5 z-40 space-y-3.5">
+                {/* Quick Actions: Scan & CSV */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onOpenScan();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50/80 hover:bg-blue-100/80 active:scale-[0.97] text-xs font-bold text-blue-800 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                    <span>খাতা স্ক্যান</span>
+                  </button>
+
+                  {entries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        onExportCsv();
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-[0.97] text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>CSV ডাউনলোড</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Payment Status Filter */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500">টাকা পরিশোধের অবস্থা</p>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentFilter('all')}
+                      className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        paymentFilter === 'all'
+                          ? 'bg-collection-gradient text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      সকল ({entries.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentFilter('paid')}
+                      className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        paymentFilter === 'paid'
+                          ? 'bg-expense-gradient text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      প্রদানকৃত ({paidCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentFilter('unpaid')}
+                      className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        paymentFilter === 'unpaid'
+                          ? 'bg-amber-500 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      বাকি ({unpaidCount})
+                    </button>
+                  </div>
+                </div>
+
+                {/* Village Filter */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500">গ্রাম অনুযায়ী ফিল্টার</p>
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onVillageFilterChange('')}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        selectedVillage === ''
+                          ? 'bg-collection-gradient border-transparent text-white shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      সকল গ্রাম
+                    </button>
+                    {allVillages.map((v) => {
+                      const active = selectedVillage === v;
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => onVillageFilterChange(active ? '' : v)}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-collection-gradient border-transparent text-white shadow-xs'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {v}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Collector Filter */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500">আদায়কারী অনুযায়ী</p>
+                  <select
+                    aria-label="আদায়কারী অনুযায়ী ফিল্টার"
+                    value={selectedCollector}
+                    onChange={(e) => onCollectorFilterChange(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                  >
+                    <option value="">সকল আদায়কারী</option>
+                    {allCollectors.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Footer Controls */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  {hasFilters ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange('');
+                        onVillageFilterChange('');
+                        onCollectorFilterChange('');
+                        setPaymentFilter('all');
+                        setIsMenuOpen(false);
+                      }}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>সব মুছুন</span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">ফিল্টার নির্বাচন করুন</span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="min-h-[34px] px-3.5 py-1 rounded-lg bg-brand-gradient text-white text-xs font-bold cursor-pointer"
+                  >
+                    সম্পন্ন
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>
 
-        {/* Payment Status Filter Segmented Buttons */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setPaymentFilter('all')}
-            className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-              paymentFilter === 'all'
-                ? 'bg-collection-gradient text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            সকল ({entries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setPaymentFilter('paid')}
-            className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-              paymentFilter === 'paid'
-                ? 'bg-expense-gradient text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            প্রদানকৃত ({paidCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setPaymentFilter('unpaid')}
-            className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-              paymentFilter === 'unpaid'
-                ? 'bg-amber-500 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            বাকি ({unpaidCount})
-          </button>
+        {/* Slim Single-Row Search Bar */}
+        <div className="relative">
+          <Search
+            className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="নাম, গ্রাম বা আদায়কারী খুঁজুন..."
+            className="w-full h-[38px] pl-9 pr-3 text-base sm:text-sm rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-xs sm:placeholder:text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+          />
         </div>
 
-        {/* Mobile Horizontal Quick Village Filter */}
-        <div
-          className="md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-          role="group"
-          aria-label="দ্রুত গ্রাম ফিল্টার"
-        >
-          <button
-            type="button"
-            onClick={() => onVillageFilterChange('')}
-            className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer ${
-              selectedVillage === ''
-                ? 'bg-collection-gradient border-transparent text-white shadow-xs'
-                : 'bg-slate-50 border-slate-200 text-slate-700'
-            }`}
-          >
-            সকল গ্রাম
-          </button>
-          {allVillages.map((v) => {
-            const active = selectedVillage === v;
-            return (
-              <button
-                key={v}
-                type="button"
-                onClick={() => onVillageFilterChange(active ? '' : v)}
-                className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer ${
-                  active
-                    ? 'bg-collection-gradient border-transparent text-white shadow-xs'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
-                }`}
-              >
-                {v}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          {/* Search Input */}
-          <div className="sm:col-span-5 relative">
-            <Search
-              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="নাম, গ্রাম বা আদায়কারী খুঁজুন..."
-              className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
-            />
-          </div>
-
-          {/* Village Select */}
-          <div className="hidden md:block sm:col-span-4">
-            <select
-              aria-label="গ্রাম অনুযায়ী ফিল্টার"
-              value={selectedVillage}
-              onChange={(e) => onVillageFilterChange(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
-            >
-              <option value="">সকল গ্রাম</option>
-              {allVillages.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Collector Select */}
-          <div className="sm:col-span-7 md:col-span-3">
-            <select
-              aria-label="আদায়কারী অনুযায়ী ফিল্টার"
-              value={selectedCollector}
-              onChange={(e) => onCollectorFilterChange(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
-            >
-              <option value="">সকল আদায়কারী</option>
-              {allCollectors.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {hasFilters && (
-          <div className="flex items-center justify-end">
+        {/* Active Filter Strip (Only visible when filtered via 3-dot menu) */}
+        {hasMenuFilters && (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-blue-50/70 border border-blue-200/70 px-2.5 py-1.5 text-[11px]">
+            <span className="text-blue-800 font-semibold truncate">
+              ফিল্টার: {activeFilterSummary.join(' · ')}
+            </span>
             <button
               type="button"
               onClick={() => {
-                onSearchChange('');
                 onVillageFilterChange('');
                 onCollectorFilterChange('');
                 setPaymentFilter('all');
               }}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="text-blue-700 hover:text-rose-600 font-bold inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>ফিল্টার মুছুন</span>
+              <X className="w-3 h-3" aria-hidden="true" />
+              <span>মুছুন</span>
             </button>
           </div>
         )}
@@ -317,6 +407,15 @@ export const CollectionList: React.FC<CollectionListProps> = ({
           <ul className="p-3 bg-slate-100/80 space-y-2.5 md:hidden">
             {filteredEntries.map((entry) => {
               const rowTotal = entry.amount + (entry.workAmount || 0);
+              const isDigitalPaid =
+                entry.paid &&
+                (entry.paymentMethod === 'bkash' || entry.paymentMethod === 'nagad');
+              const paymentLabel =
+                entry.paymentMethod === 'bkash'
+                  ? 'বিকাশ'
+                  : entry.paymentMethod === 'nagad'
+                  ? 'নগদ'
+                  : 'ক্যাশ';
               return (
                 <li
                   key={entry.localId}
@@ -382,10 +481,16 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                       </span>
                       <span
                         className={`mt-1 block text-[11px] font-semibold ${
-                          entry.paid ? 'text-rose-600' : 'text-amber-700'
+                          entry.paid
+                            ? entry.paymentMethod === 'bkash'
+                              ? 'text-[#d12053]'
+                              : entry.paymentMethod === 'nagad'
+                              ? 'text-orange-600'
+                              : 'text-rose-600'
+                            : 'text-amber-700'
                         }`}
                       >
-                        {entry.paid ? 'পরিশোধিত' : 'বাকি'}
+                        {entry.paid ? `পরিশোধিত · ${paymentLabel}` : 'বাকি'}
                       </span>
                     </button>
                   </div>
@@ -401,8 +506,26 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                       }`}
                     >
                       {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                      <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
+                      <span>
+                        {entry.paid ? `প্রদান করেছেন (${paymentLabel})` : 'টাকা দিয়েছেন'}
+                      </span>
                     </button>
+
+                    {isDigitalPaid && (
+                      <button
+                        type="button"
+                        onClick={() => onCopySms(entry)}
+                        aria-label={`${entry.donorName} এর কনফার্মেশন SMS কপি`}
+                        className={`min-h-[40px] px-2.5 flex items-center justify-center gap-1 rounded-xl border text-xs font-bold active:scale-[0.95] transition-all cursor-pointer shrink-0 ${
+                          entry.paymentMethod === 'bkash'
+                            ? 'border-pink-200 bg-pink-50 text-[#d12053] hover:bg-pink-100'
+                            : 'border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100'
+                        }`}
+                      >
+                        <MessageSquareText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>SMS</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -442,6 +565,15 @@ export const CollectionList: React.FC<CollectionListProps> = ({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredEntries.map((entry) => {
                   const rowTotal = entry.amount + (entry.workAmount || 0);
+                  const isDigitalPaid =
+                    entry.paid &&
+                    (entry.paymentMethod === 'bkash' || entry.paymentMethod === 'nagad');
+                  const paymentLabel =
+                    entry.paymentMethod === 'bkash'
+                      ? 'বিকাশ'
+                      : entry.paymentMethod === 'nagad'
+                      ? 'নগদ'
+                      : 'ক্যাশ';
                   return (
                     <tr
                       key={entry.localId}
@@ -502,11 +634,29 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                           }`}
                         >
                           {entry.paid && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                          <span>{entry.paid ? 'টাকা প্রদান করেছেন' : 'টাকা দিয়েছেন'}</span>
+                          <span>
+                            {entry.paid ? `প্রদান করেছেন (${paymentLabel})` : 'টাকা দিয়েছেন'}
+                          </span>
                         </button>
                       </td>
                       <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {isDigitalPaid && (
+                            <button
+                              type="button"
+                              onClick={() => onCopySms(entry)}
+                              aria-label={`${entry.donorName} এর কনফার্মেশন SMS কপি`}
+                              title="বিকাশ/নগদ কনফার্মেশন SMS কপি করুন"
+                              className={`min-h-[36px] px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-bold active:scale-[0.95] transition-all cursor-pointer mr-0.5 ${
+                                entry.paymentMethod === 'bkash'
+                                  ? 'border-pink-200 bg-pink-50 text-[#d12053] hover:bg-pink-100'
+                                  : 'border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100'
+                              }`}
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>SMS</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onEditEntry(entry)}

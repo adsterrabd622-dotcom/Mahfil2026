@@ -8,13 +8,28 @@ import {
   Award,
   Calculator,
   Percent,
+  ArrowRightLeft,
+  Banknote,
+  Smartphone,
+  Trash2,
 } from 'lucide-react';
-import { DonationEntry, ExpenseEntry, GroupSummary } from '../types';
+import {
+  DonationEntry,
+  ExpenseEntry,
+  GroupSummary,
+  WalletTransfer,
+} from '../types';
 import { buildGroupSummaries, formatTaka } from '../utils/format';
 
 interface SummaryBreakdownProps {
   entries: DonationEntry[];
   expenses: ExpenseEntry[];
+  transfers: WalletTransfer[];
+  cashBalance: number;
+  bkashBalance: number;
+  nagadBalance: number;
+  onOpenTransfer: (fromMethod: 'bkash' | 'nagad') => void;
+  onDeleteTransfer: (transfer: WalletTransfer) => void;
   onSelectVillageFilter: (village: string) => void;
   onSelectCollectorFilter: (collector: string) => void;
   onSelectExpenseCategoryFilter: (category: string) => void;
@@ -159,6 +174,12 @@ const BreakdownCard: React.FC<{
 export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   entries,
   expenses,
+  transfers,
+  cashBalance,
+  bkashBalance,
+  nagadBalance,
+  onOpenTransfer,
+  onDeleteTransfer,
   onSelectVillageFilter,
   onSelectCollectorFilter,
   onSelectExpenseCategoryFilter,
@@ -296,6 +317,158 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Wallet Breakdown Card: Cash, bKash, Nagad & Transfer to Cash */}
+      <section
+        aria-label="বিকাশ, নগদ ও ক্যাশ ব্যালেন্স"
+        className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_6px_22px_-8px_rgba(30,58,138,0.08)] p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <ArrowRightLeft className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                বিকাশ, নগদ ও ক্যাশ ব্যালেন্স
+              </h3>
+              <p className="text-xs text-slate-500">
+                বিকাশ বা নগদ থেকে ক্যাশ আউট করে হাতে ক্যাশে আনুন
+              </p>
+            </div>
+          </div>
+
+          {(bkashBalance > 0 || nagadBalance > 0) && (
+            <button
+              type="button"
+              onClick={() => onOpenTransfer(bkashBalance > 0 ? 'bkash' : 'nagad')}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-brand-gradient hover:opacity-95 active:scale-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>ক্যাশে ট্রান্সফার</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Cash Balance */}
+          <div className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/80 to-white p-3.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-blue-900">হাতে ক্যাশ (Cash)</span>
+                <Banknote className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+              </div>
+              <p
+                className={`mt-1.5 font-num text-xl font-extrabold ${
+                  cashBalance >= 0 ? 'text-slate-900' : 'text-rose-600'
+                }`}
+              >
+                {formatTaka(cashBalance)}
+              </p>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              ক্যাশ জমা + ট্রান্সফার − খরচ
+            </p>
+          </div>
+
+          {/* bKash Balance */}
+          <div className="rounded-xl border border-pink-200/90 bg-gradient-to-br from-pink-50/85 to-white p-3.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#d12053]">বিকাশ (bKash)</span>
+                <Smartphone className="w-4 h-4 text-[#d12053] shrink-0" aria-hidden="true" />
+              </div>
+              <p className="mt-1.5 font-num text-xl font-extrabold text-[#d12053]">
+                {formatTaka(bkashBalance)}
+              </p>
+            </div>
+            {bkashBalance > 0 ? (
+              <button
+                type="button"
+                onClick={() => onOpenTransfer('bkash')}
+                className="min-h-[34px] w-full px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#d12053] to-[#e2136e] hover:opacity-95 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>ক্যাশে আনুন</span>
+              </button>
+            ) : (
+              <p className="text-[11px] text-slate-400">বিকাশে কোনো ব্যালেন্স নেই</p>
+            )}
+          </div>
+
+          {/* Nagad Balance */}
+          <div className="rounded-xl border border-orange-200/90 bg-gradient-to-br from-orange-50/85 to-white p-3.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-orange-700">নগদ (Nagad)</span>
+                <Smartphone className="w-4 h-4 text-orange-600 shrink-0" aria-hidden="true" />
+              </div>
+              <p className="mt-1.5 font-num text-xl font-extrabold text-orange-600">
+                {formatTaka(nagadBalance)}
+              </p>
+            </div>
+            {nagadBalance > 0 ? (
+              <button
+                type="button"
+                onClick={() => onOpenTransfer('nagad')}
+                className="min-h-[34px] w-full px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-600 to-amber-500 hover:opacity-95 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>ক্যাশে আনুন</span>
+              </button>
+            ) : (
+              <p className="text-[11px] text-slate-400">নগদে কোনো ব্যালেন্স নেই</p>
+            )}
+          </div>
+        </div>
+
+        {/* Recent Transfers History */}
+        {transfers.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <p className="text-xs font-bold text-slate-600">
+              সাম্প্রতিক ট্রান্সফার ({transfers.length} টি)
+            </p>
+            <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+              {transfers.map((tr) => (
+                <li
+                  key={tr.localId}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/90 border border-slate-200/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-800 truncate">
+                      <span
+                        className={
+                          tr.fromMethod === 'bkash' ? 'text-[#d12053]' : 'text-orange-600'
+                        }
+                      >
+                        {tr.fromMethod === 'bkash' ? 'বিকাশ' : 'নগদ'}
+                      </span>{' '}
+                      → <span className="text-blue-700">ক্যাশ</span>
+                      {tr.note && (
+                        <span className="text-slate-500 font-normal"> · {tr.note}</span>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-slate-400">{tr.dateTime}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-num font-bold text-slate-900">
+                      {formatTaka(tr.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTransfer(tr)}
+                      aria-label="ট্রান্সফার মুছুন"
+                      className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* Analytical Insight Cards (4-Card System) */}

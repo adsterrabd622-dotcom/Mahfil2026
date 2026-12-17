@@ -19,6 +19,7 @@ import {
   Sparkles,
   ArrowUpRight,
   ArrowDownRight,
+  ArrowRightLeft,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
@@ -47,6 +48,9 @@ import {
   subscribeExpenses,
   saveExpenseToFirestore,
   deleteExpenseFromFirestore,
+  subscribeTransfers,
+  saveTransferToFirestore,
+  deleteTransferFromFirestore,
   testFirestoreConnection,
   isPermissionDeniedError,
 } from './services/firestoreService';
@@ -55,8 +59,10 @@ import {
   DonationFormValues,
   ExpenseEntry,
   ExpenseFormValues,
+  PaymentMethod,
   ScannedDonationItem,
   SheetConfig,
+  WalletTransfer,
 } from './types';
 import {
   exportDonationsToCsv,
@@ -64,6 +70,7 @@ import {
   formatCurrentDateTime,
   formatTaka,
 } from './utils/format';
+import { buildConfirmationSms, copyTextToClipboard } from './utils/sms';
 import { isSessionUnlocked, setSessionUnlocked } from './utils/passcode';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { SheetBackupModal } from './components/SheetBackupModal';
@@ -74,8 +81,11 @@ import { ExpenseList } from './components/ExpenseList';
 import { SummaryBreakdown } from './components/SummaryBreakdown';
 import { EditEntryModal } from './components/EditEntryModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
+import { ConfirmPaidModal } from './components/ConfirmPaidModal';
 import { UndoPaidModal } from './components/UndoPaidModal';
 import { ScanListModal } from './components/ScanListModal';
+import { CopySmsModal } from './components/CopySmsModal';
+import { TransferWalletModal } from './components/TransferWalletModal';
 
 type WorkspaceMode = 'collection' | 'expense';
 type MobileTab = 'donation' | 'expense' | 'list' | 'summary';
@@ -83,6 +93,7 @@ type DesktopRightTab = 'list' | 'summary';
 
 const LOCAL_ENTRIES_KEY = 'mahfil_2026_donations_v1';
 const LOCAL_EXPENSES_KEY = 'mahfil_2026_expenses_v1';
+const LOCAL_TRANSFERS_KEY = 'mahfil_2026_transfers_v1';
 const FIRESTORE_MIGRATED_KEY = 'mahfil_2026_firestore_migrated_v1';
 
 function loadLocalEntries(): DonationEntry[] {
@@ -121,6 +132,22 @@ function saveLocalExpenses(expenses: ExpenseEntry[]): void {
   localStorage.setItem(LOCAL_EXPENSES_KEY, JSON.stringify(expenses));
 }
 
+function loadLocalTransfers(): WalletTransfer[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_TRANSFERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as WalletTransfer[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalTransfers(transfers: WalletTransfer[]): void {
+  localStorage.setItem(LOCAL_TRANSFERS_KEY, JSON.stringify(transfers));
+}
+
 function getSheetStorageKey(email: string | null | undefined): string {
   return `mahfil_sheet_config_${(email || 'default').toLowerCase()}`;
 }
@@ -148,6 +175,7 @@ export default function App() {
 
   const [entries, setEntries] = useState<DonationEntry[]>(() => loadLocalEntries());
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(() => loadLocalExpenses());
+  const [transfers, setTransfers] = useState<WalletTransfer[]>(() => loadLocalTransfers());
 
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -174,7 +202,10 @@ export default function App() {
   const [editingEntry, setEditingEntry] = useState<DonationEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<DonationEntry | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<ExpenseEntry | null>(null);
+  const [confirmPaidTarget, setConfirmPaidTarget] = useState<DonationEntry | null>(null);
   const [undoPaidTarget, setUndoPaidTarget] = useState<DonationEntry | null>(null);
+  const [smsTarget, setSmsTarget] = useState<DonationEntry | null>(null);
+  const [transferModalFrom, setTransferModalFrom] = useState<'bkash' | 'nagad' | null>(null);
   const [isMutatingRow, setIsMutatingRow] = useState(false);
 
   useEffect(() => {
@@ -184,6 +215,10 @@ export default function App() {
   useEffect(() => {
     saveLocalExpenses(expenses);
   }, [expenses]);
+
+  useEffect(() => {
+    saveLocalTransfers(transfers);
+  }, [transfers]);
 
   useEffect(() => {
     if (!isUnlocked) return;
@@ -250,10 +285,24 @@ export default function App() {
       }
     );
 
+    const unsubscribeTransfers = subscribeTransfers(
+      (cloudTransfers, fromCache) => {
+        if (cancelled) return;
+        if (!fromCache || cloudTransfers.length > 0) {
+          setTransfers(cloudTransfers);
+        }
+      },
+      (err) => {
+        if (cancelled) return;
+        console.error('Transfer subscription error:', err);
+      }
+    );
+
     return () => {
       cancelled = true;
       unsubscribeDonations();
       unsubscribeExpenses();
+      unsubscribeTransfers();
     };
   }, [isUnlocked]);
 
@@ -757,12 +806,37 @@ export default function App() {
       setUndoPaidTarget(entry);
       return;
     }
+    setConfirmPaidTarget(entry);
+  };
 
-    const updatedEntry: DonationEntry = { ...entry, paid: true };
+  const handleConfirmPaid = async (
+    method: PaymentMethod,
+    paymentRef: string,
+    autoCopySms: boolean
+  ) => {
+    if (!confirmPaidTarget) return;
+    const target = confirmPaidTarget;
+    const updatedEntry: DonationEntry = {
+      ...target,
+      paid: true,
+      paymentMethod: method,
+      paymentRef: paymentRef || undefined,
+    };
+
     setEntries((prev) =>
-      prev.map((item) => (item.localId === entry.localId ? updatedEntry : item))
+      prev.map((item) => (item.localId === target.localId ? updatedEntry : item))
     );
-    void updateDonationFieldsInFirestore(entry.localId, { paid: true }).catch(() => {
+    setConfirmPaidTarget(null);
+
+    void updateDonationFieldsInFirestore(
+      target.localId,
+      {
+        paid: true,
+        paymentMethod: method,
+        paymentRef,
+      },
+      updatedEntry
+    ).catch(() => {
       void saveDonationToFirestore(updatedEntry).catch((err) => {
         if (isPermissionDeniedError(err)) {
           setSyncError(
@@ -771,7 +845,75 @@ export default function App() {
         }
       });
     });
-    showToast(`${entry.donorName} — টাকা প্রদান করেছেন চিহ্নিত হয়েছে।`);
+
+    const methodText =
+      method === 'bkash' ? 'বিকাশ' : method === 'nagad' ? 'নগদ' : 'ক্যাশ';
+
+    if (autoCopySms && (method === 'bkash' || method === 'nagad')) {
+      const smsText = buildConfirmationSms(updatedEntry, method, paymentRef);
+      const copied = await copyTextToClipboard(smsText);
+      if (copied) {
+        showToast(`${target.donorName} — ${methodText} সেভ ও SMS কপি হয়েছে!`);
+      } else {
+        showToast(`${target.donorName} — ${methodText} মাধ্যমে পরিশোধ সেভ হয়েছে।`);
+        setSmsTarget(updatedEntry);
+      }
+    } else {
+      showToast(`${target.donorName} — ${methodText} মাধ্যমে পরিশোধ চিহ্নিত হয়েছে।`);
+    }
+  };
+
+  const handleQuickCopySms = async (entry: DonationEntry) => {
+    const method: PaymentMethod = entry.paymentMethod === 'nagad' ? 'nagad' : 'bkash';
+    const smsText = buildConfirmationSms(entry, method, entry.paymentRef || '');
+    const copied = await copyTextToClipboard(smsText);
+    if (copied) {
+      const label = method === 'bkash' ? 'বিকাশ' : 'নগদ';
+      showToast(`${entry.donorName}-এর ${label} কনফার্মেশন SMS কপি হয়েছে!`);
+    } else {
+      setSmsTarget(entry);
+    }
+  };
+
+  const handleTransferToCash = async (
+    fromMethod: 'bkash' | 'nagad',
+    amount: number,
+    note: string
+  ) => {
+    const newTransfer: WalletTransfer = {
+      localId:
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `tr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      fromMethod,
+      toMethod: 'cash',
+      amount,
+      dateTime: formatCurrentDateTime(),
+      note,
+      createdAtMs: Date.now(),
+    };
+
+    setTransfers((prev) => [newTransfer, ...prev]);
+    setTransferModalFrom(null);
+
+    try {
+      await saveTransferToFirestore(newTransfer);
+    } catch {
+      // Local state & localStorage already updated
+    }
+
+    const fromLabel = fromMethod === 'bkash' ? 'বিকাশ' : 'নগদ';
+    showToast(`${fromLabel} থেকে ${formatTaka(amount)} ক্যাশে ট্রান্সফার হয়েছে!`);
+  };
+
+  const handleDeleteTransfer = async (transfer: WalletTransfer) => {
+    setTransfers((prev) => prev.filter((item) => item.localId !== transfer.localId));
+    try {
+      await deleteTransferFromFirestore(transfer.localId);
+    } catch {
+      // Local state & localStorage already updated
+    }
+    showToast('ট্রান্সফার রেকর্ড মুছে ফেলা হয়েছে।');
   };
 
   const handleConfirmUndoPaid = async () => {
@@ -779,11 +921,20 @@ export default function App() {
     setIsMutatingRow(true);
     setSyncError(null);
     try {
-      const updated: DonationEntry = { ...undoPaidTarget, paid: false };
+      const updated: DonationEntry = {
+        ...undoPaidTarget,
+        paid: false,
+        paymentMethod: undefined,
+        paymentRef: undefined,
+      };
       if (token && sheetConfig && updated.syncedToSheet && updated.rowNumber) {
         await updateDonationRow(token, sheetConfig, updated);
       }
-      await updateDonationFieldsInFirestore(updated.localId, { paid: false }, updated);
+      await updateDonationFieldsInFirestore(
+        updated.localId,
+        { paid: false, paymentMethod: null, paymentRef: '' },
+        updated
+      );
       setEntries((prev) =>
         prev.map((item) => (item.localId === updated.localId ? updated : item))
       );
@@ -814,9 +965,42 @@ export default function App() {
     const unpaidCount = entries.length - paidCount;
     const unsyncedCount = entries.filter((e) => !e.syncedToSheet).length;
 
+    const bkashCollected = entries.reduce(
+      (sum, e) =>
+        e.paid && e.paymentMethod === 'bkash'
+          ? sum + e.amount + (Number(e.workAmount) || 0)
+          : sum,
+      0
+    );
+    const nagadCollected = entries.reduce(
+      (sum, e) =>
+        e.paid && e.paymentMethod === 'nagad'
+          ? sum + e.amount + (Number(e.workAmount) || 0)
+          : sum,
+      0
+    );
+    const cashCollected = paidAmount - bkashCollected - nagadCollected;
+
+    const bkashTransferred = transfers.reduce(
+      (sum, t) => (t.fromMethod === 'bkash' ? sum + t.amount : sum),
+      0
+    );
+    const nagadTransferred = transfers.reduce(
+      (sum, t) => (t.fromMethod === 'nagad' ? sum + t.amount : sum),
+      0
+    );
+
     const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
+    const bkashBalance = Math.max(0, bkashCollected - bkashTransferred);
+    const nagadBalance = Math.max(0, nagadCollected - nagadTransferred);
+    const cashBalance =
+      cashCollected +
+      (bkashCollected - bkashBalance) +
+      (nagadCollected - nagadBalance) -
+      totalExpense;
+
     const netBalance = paidAmount - totalExpense;
-    const cashInHand = paidAmount - totalExpense;
+    const cashInHand = cashBalance;
     const collectionRate =
       grandTotal > 0 ? Math.min(100, Math.round((paidAmount / grandTotal) * 100)) : 0;
 
@@ -834,9 +1018,12 @@ export default function App() {
       expenseCount: expenses.length,
       netBalance,
       cashInHand,
+      cashBalance,
+      bkashBalance,
+      nagadBalance,
       collectionRate,
     };
-  }, [entries, expenses]);
+  }, [entries, expenses, transfers]);
 
   const knownCollectors = useMemo(
     () => Array.from(new Set(entries.map((e) => e.collector).filter(Boolean))),
@@ -990,29 +1177,61 @@ export default function App() {
           </div>
         )}
 
-        {/* Mobile Compact Live Balance Card */}
+        {/* Mobile Compact Live Balance & Wallet Strip */}
         {(mobileTab === 'list' || mobileTab === 'donation' || mobileTab === 'expense') && (
-          <button
-            type="button"
-            onClick={() => setMobileTab('summary')}
-            className="lg:hidden w-full flex items-center justify-between gap-2 bg-royal-gradient text-white rounded-xl px-3.5 py-2.5 shadow-sm active:scale-[0.99] transition-all cursor-pointer text-left"
-          >
-            <div className="flex items-baseline gap-2 min-w-0">
-              <span className="text-[11px] font-medium text-sky-200">ব্যালেন্স</span>
-              <span
-                className={`text-sm font-extrabold font-num truncate ${
-                  stats.netBalance >= 0 ? 'text-amber-300' : 'text-rose-300'
-                }`}
-              >
-                {formatTaka(stats.netBalance)}
-              </span>
-              <span className="text-[11px] text-slate-300 truncate">
-                · আদায় <strong className="font-num text-white">{formatTaka(stats.paidAmount)}</strong> · খরচ{' '}
-                <strong className="font-num text-rose-300">{formatTaka(stats.totalExpense)}</strong>
-              </span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
-          </button>
+          <div className="lg:hidden bg-royal-gradient text-white rounded-xl px-3.5 py-2.5 shadow-sm space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setMobileTab('summary')}
+              className="w-full flex items-center justify-between gap-2 active:scale-[0.99] transition-all cursor-pointer text-left"
+            >
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="text-[11px] font-medium text-sky-200">ব্যালেন্স</span>
+                <span
+                  className={`text-sm font-extrabold font-num truncate ${
+                    stats.netBalance >= 0 ? 'text-amber-300' : 'text-rose-300'
+                  }`}
+                >
+                  {formatTaka(stats.netBalance)}
+                </span>
+                <span className="text-[11px] text-slate-300 truncate">
+                  · আদায় <strong className="font-num text-white">{formatTaka(stats.paidAmount)}</strong> · খরচ{' '}
+                  <strong className="font-num text-rose-300">{formatTaka(stats.totalExpense)}</strong>
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+            </button>
+
+            {(stats.bkashBalance > 0 || stats.nagadBalance > 0) && (
+              <div className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2.5 min-w-0 truncate">
+                  <span className="text-sky-200">
+                    ক্যাশ <strong className="font-num text-white">{formatTaka(stats.cashBalance)}</strong>
+                  </span>
+                  {stats.bkashBalance > 0 && (
+                    <span className="text-pink-200">
+                      বিকাশ <strong className="font-num text-white">{formatTaka(stats.bkashBalance)}</strong>
+                    </span>
+                  )}
+                  {stats.nagadBalance > 0 && (
+                    <span className="text-amber-200">
+                      নগদ <strong className="font-num text-white">{formatTaka(stats.nagadBalance)}</strong>
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTransferModalFrom(stats.bkashBalance > 0 ? 'bkash' : 'nagad')
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-amber-200 font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3 h-3" aria-hidden="true" />
+                  <span>ক্যাশে আনুন</span>
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Executive Gradient KPI Card System */}
@@ -1147,6 +1366,37 @@ export default function App() {
                 <span className="font-num font-bold text-amber-800">{stats.unpaidCount}</span> জন বাকি
               </p>
             </button>
+          </div>
+
+          {/* Desktop Wallet Status & Transfer Bar */}
+          <div className="hidden lg:flex items-center justify-between gap-4 mt-3 bg-white rounded-2xl border border-slate-200/80 px-5 py-3 shadow-xs">
+            <div className="flex items-center gap-6 text-sm">
+              <span className="text-slate-600">
+                হাতে ক্যাশ:{' '}
+                <strong className="font-num text-slate-900">{formatTaka(stats.cashBalance)}</strong>
+              </span>
+              <span className="text-slate-600">
+                বিকাশ (bKash):{' '}
+                <strong className="font-num text-[#d12053]">{formatTaka(stats.bkashBalance)}</strong>
+              </span>
+              <span className="text-slate-600">
+                নগদ (Nagad):{' '}
+                <strong className="font-num text-orange-600">{formatTaka(stats.nagadBalance)}</strong>
+              </span>
+            </div>
+
+            {(stats.bkashBalance > 0 || stats.nagadBalance > 0) && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTransferModalFrom(stats.bkashBalance > 0 ? 'bkash' : 'nagad')
+                }
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-brand-gradient hover:opacity-95 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>বিকাশ/নগদ → ক্যাশে আনুন</span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -1311,6 +1561,7 @@ export default function App() {
                   onTogglePaidClick={handleTogglePaidClick}
                   onEditEntry={(entry) => setEditingEntry(entry)}
                   onDeleteEntry={(entry) => setDeletingEntry(entry)}
+                  onCopySms={(entry) => void handleQuickCopySms(entry)}
                   onExportCsv={() => exportDonationsToCsv(entries, 'Mahfil_2026_Collection')}
                   onOpenScan={() => setIsScanModalOpen(true)}
                 />
@@ -1336,6 +1587,12 @@ export default function App() {
               <SummaryBreakdown
                 entries={entries}
                 expenses={expenses}
+                transfers={transfers}
+                cashBalance={stats.cashBalance}
+                bkashBalance={stats.bkashBalance}
+                nagadBalance={stats.nagadBalance}
+                onOpenTransfer={(fromMethod) => setTransferModalFrom(fromMethod)}
+                onDeleteTransfer={(tr) => void handleDeleteTransfer(tr)}
                 onSelectVillageFilter={(village) => {
                   setWorkspaceMode('collection');
                   setSelectedVillage(village);
@@ -1616,6 +1873,15 @@ export default function App() {
         </div>
       )}
 
+      {/* Confirm Paid Payment Method Modal */}
+      {confirmPaidTarget && (
+        <ConfirmPaidModal
+          entry={confirmPaidTarget}
+          onConfirm={handleConfirmPaid}
+          onCancel={() => setConfirmPaidTarget(null)}
+        />
+      )}
+
       {/* Undo Paid Modal */}
       {undoPaidTarget && (
         <UndoPaidModal
@@ -1633,6 +1899,26 @@ export default function App() {
           knownCollectors={knownCollectors}
           onImportItems={handleImportScannedDonations}
           onClose={() => setIsScanModalOpen(false)}
+        />
+      )}
+
+      {/* bKash / Nagad Confirmation SMS Copy Modal (Fallback) */}
+      {smsTarget && (
+        <CopySmsModal
+          entry={smsTarget}
+          onCopied={(msg) => showToast(msg)}
+          onClose={() => setSmsTarget(null)}
+        />
+      )}
+
+      {/* bKash / Nagad -> Cash Transfer Modal */}
+      {transferModalFrom && (
+        <TransferWalletModal
+          initialFrom={transferModalFrom}
+          bkashBalance={stats.bkashBalance}
+          nagadBalance={stats.nagadBalance}
+          onTransfer={handleTransferToCash}
+          onClose={() => setTransferModalFrom(null)}
         />
       )}
     </div>

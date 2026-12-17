@@ -14,7 +14,7 @@ import {
   writeBatch,
   DocumentData,
 } from 'firebase/firestore';
-import { DonationEntry, ExpenseEntry } from '../types';
+import { DonationEntry, ExpenseEntry, PaymentMethod, WalletTransfer } from '../types';
 
 const mahfilFirebaseConfig = {
   apiKey: 'AIzaSyAVOdh9HGtHNSdbrn_Mn-8VVeKwbcP6Ayg',
@@ -29,6 +29,7 @@ const mahfilFirebaseConfig = {
 const FIRESTORE_APP_NAME = 'mahfil-firestore';
 const DONATIONS_COLLECTION = 'donations';
 const EXPENSES_COLLECTION = 'expenses';
+const TRANSFERS_COLLECTION = 'wallet_transfers';
 const QUERY_LIMIT = 500;
 const BATCH_CHUNK_SIZE = 400;
 
@@ -113,6 +114,13 @@ function sanitizeDocId(raw: string): string {
   return (cleaned || `m-${Date.now()}`).slice(0, 128);
 }
 
+function normalizePaymentMethod(val: unknown): PaymentMethod | undefined {
+  if (val === 'cash' || val === 'bkash' || val === 'nagad') {
+    return val;
+  }
+  return undefined;
+}
+
 function toFirestorePayload(entry: DonationEntry, fallbackCreatedAtMs?: number) {
   const docId = sanitizeDocId(entry.localId);
   const createdAtMs =
@@ -135,6 +143,15 @@ function toFirestorePayload(entry: DonationEntry, fallbackCreatedAtMs?: number) 
     createdAtMs,
   };
 
+  const method = normalizePaymentMethod(entry.paymentMethod);
+  if (method) {
+    payload.paymentMethod = method;
+  }
+  const paymentRef = clampString(entry.paymentRef, 120);
+  if (paymentRef) {
+    payload.paymentRef = paymentRef;
+  }
+
   if (typeof entry.rowNumber === 'number' && Number.isFinite(entry.rowNumber) && entry.rowNumber >= 2) {
     payload.rowNumber = Math.round(entry.rowNumber);
   }
@@ -154,6 +171,8 @@ function fromFirestoreDoc(docId: string, data: DocumentData): DonationEntry {
     collector: typeof data.collector === 'string' && data.collector ? data.collector : 'কমেটি',
     note: typeof data.note === 'string' ? data.note : '',
     paid: Boolean(data.paid),
+    paymentMethod: normalizePaymentMethod(data.paymentMethod),
+    paymentRef: typeof data.paymentRef === 'string' ? data.paymentRef : undefined,
     syncedToSheet: Boolean(data.syncedToSheet),
     rowNumber:
       typeof data.rowNumber === 'number' && Number.isFinite(data.rowNumber)
@@ -232,8 +251,9 @@ export async function updateDonationFieldsInFirestore(
       | 'collector'
       | 'note'
       | 'paid'
+      | 'paymentRef'
       | 'syncedToSheet'
-    > & { rowNumber?: number | null }
+    > & { rowNumber?: number | null; paymentMethod?: PaymentMethod | null }
   >,
   fallbackEntry?: DonationEntry
 ): Promise<void> {
@@ -261,6 +281,12 @@ export async function updateDonationFieldsInFirestore(
   }
   if (fields.paid !== undefined) {
     sanitized.paid = Boolean(fields.paid);
+  }
+  if (fields.paymentMethod !== undefined) {
+    sanitized.paymentMethod = normalizePaymentMethod(fields.paymentMethod) ?? null;
+  }
+  if (fields.paymentRef !== undefined) {
+    sanitized.paymentRef = clampString(fields.paymentRef, 120);
   }
   if (fields.syncedToSheet !== undefined) {
     sanitized.syncedToSheet = Boolean(fields.syncedToSheet);
@@ -372,6 +398,87 @@ export async function deleteExpenseFromFirestore(localId: string): Promise<void>
   const path = `${EXPENSES_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, EXPENSES_COLLECTION, docId));
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function toTransferPayload(transfer: WalletTransfer, fallbackCreatedAtMs?: number) {
+  const docId = sanitizeDocId(transfer.localId);
+  const createdAtMs =
+    typeof transfer.createdAtMs === 'number' &&
+    Number.isFinite(transfer.createdAtMs) &&
+    transfer.createdAtMs > 0
+      ? Math.round(transfer.createdAtMs)
+      : fallbackCreatedAtMs || Date.now();
+
+  const payload: Record<string, unknown> = {
+    localId: docId,
+    fromMethod: transfer.fromMethod === 'nagad' ? 'nagad' : 'bkash',
+    toMethod: 'cash',
+    amount: clampInt(transfer.amount),
+    dateTime: clampString(transfer.dateTime, 80),
+    note: clampString(transfer.note, 300),
+    createdAtMs,
+  };
+
+  return { docId, payload };
+}
+
+function fromTransferDoc(docId: string, data: DocumentData): WalletTransfer {
+  return {
+    localId: typeof data.localId === 'string' && data.localId ? data.localId : docId,
+    fromMethod: data.fromMethod === 'nagad' ? 'nagad' : 'bkash',
+    toMethod: 'cash',
+    amount: clampInt(data.amount),
+    dateTime: typeof data.dateTime === 'string' ? data.dateTime : '',
+    note: typeof data.note === 'string' ? data.note : '',
+    createdAtMs:
+      typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)
+        ? data.createdAtMs
+        : undefined,
+  };
+}
+
+export function subscribeTransfers(
+  onData: (transfers: WalletTransfer[], fromCache: boolean) => void,
+  onError: (err: Error) => void
+): () => void {
+  const transfersQuery = query(
+    collection(db, TRANSFERS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(QUERY_LIMIT)
+  );
+
+  return onSnapshot(
+    transfersQuery,
+    (snapshot) => {
+      const items = snapshot.docs.map((docSnap) =>
+        fromTransferDoc(docSnap.id, docSnap.data())
+      );
+      onData(items, snapshot.metadata.fromCache);
+    },
+    (error) => {
+      onError(handleFirestoreError(error, OperationType.LIST, TRANSFERS_COLLECTION));
+    }
+  );
+}
+
+export async function saveTransferToFirestore(transfer: WalletTransfer): Promise<void> {
+  const { docId, payload } = toTransferPayload(transfer);
+  const path = `${TRANSFERS_COLLECTION}/${docId}`;
+  try {
+    await setDoc(doc(db, TRANSFERS_COLLECTION, docId), payload, { merge: true });
+  } catch (error) {
+    throw handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteTransferFromFirestore(localId: string): Promise<void> {
+  const docId = sanitizeDocId(localId);
+  const path = `${TRANSFERS_COLLECTION}/${docId}`;
+  try {
+    await deleteDoc(doc(db, TRANSFERS_COLLECTION, docId));
   } catch (error) {
     throw handleFirestoreError(error, OperationType.DELETE, path);
   }
