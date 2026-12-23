@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { X, Check, Loader2, AlertCircle } from 'lucide-react';
-import { DonationEntry, PRESET_VILLAGES } from '../types';
+import { X, Loader2, AlertCircle } from 'lucide-react';
+import { DonationEntry } from '../types';
 import { formatTaka, normalizeDigits, parseAmount } from '../utils/format';
+import { VillagePicker } from './VillagePicker';
 
 interface EditEntryModalProps {
   entry: DonationEntry;
+  villageOptions: string[];
+  onAddVillage: (name: string) => void;
+  onRemoveVillage: (name: string) => void;
   onConfirmUpdate: (updated: DonationEntry) => Promise<void>;
   onClose: () => void;
   isUpdating: boolean;
@@ -12,6 +16,9 @@ interface EditEntryModalProps {
 
 export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   entry,
+  villageOptions,
+  onAddVillage,
+  onRemoveVillage,
   onConfirmUpdate,
   onClose,
   isUpdating,
@@ -19,7 +26,7 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   const [donorName, setDonorName] = useState(entry.donorName);
   const [village, setVillage] = useState(entry.village);
   const [customVillage, setCustomVillage] = useState(
-    (PRESET_VILLAGES as readonly string[]).includes(entry.village) ? '' : entry.village
+    villageOptions.includes(entry.village) ? '' : entry.village
   );
   const [amountInput, setAmountInput] = useState(String(entry.amount));
   const [workAmountInput, setWorkAmountInput] = useState(
@@ -114,45 +121,22 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
               />
             </div>
 
-            <div className="space-y-2">
-              <label htmlFor="edit-village" className="block text-sm font-semibold text-stone-800">
-                গ্রাম
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {PRESET_VILLAGES.map((preset) => {
-                  const active = village === preset && !customVillage.trim();
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setVillage(preset);
-                        setCustomVillage('');
-                      }}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1 cursor-pointer ${
-                        active
-                          ? 'bg-emerald-800 border-emerald-800 text-white'
-                          : 'bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100'
-                      }`}
-                    >
-                      {active && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-                      <span>{preset}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                id="edit-village"
-                type="text"
-                value={customVillage}
-                onChange={(e) => {
-                  setCustomVillage(e.target.value);
-                  if (e.target.value.trim()) setVillage(e.target.value.trim());
-                }}
-                placeholder="অন্য গ্রাম হলে এখানে লিখুন..."
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-stone-300 focus:outline-none focus:border-emerald-700"
-              />
-            </div>
+            <VillagePicker
+              idPrefix="edit"
+              villageOptions={villageOptions}
+              selectedVillage={village}
+              customVillage={customVillage}
+              onSelectVillage={(v) => {
+                setVillage(v);
+                setCustomVillage('');
+              }}
+              onCustomVillageChange={setCustomVillage}
+              onAddVillage={onAddVillage}
+              onRemoveVillage={onRemoveVillage}
+              disabled={isUpdating}
+              tone="emerald"
+              required
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">

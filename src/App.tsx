@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Download,
+  FileDown,
   FileJson,
   FileSpreadsheet,
   X,
@@ -72,6 +73,13 @@ import {
 } from './utils/format';
 import { buildConfirmationSms, copyTextToClipboard } from './utils/sms';
 import { isSessionUnlocked, setSessionUnlocked } from './utils/passcode';
+import {
+  addVillageToLists,
+  buildVillageOptions,
+  loadCustomVillages,
+  loadHiddenVillages,
+  removeVillageFromLists,
+} from './utils/villages';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { SheetBackupModal } from './components/SheetBackupModal';
 import { DonationEntryForm } from './components/DonationEntryForm';
@@ -86,6 +94,7 @@ import { UndoPaidModal } from './components/UndoPaidModal';
 import { ScanListModal } from './components/ScanListModal';
 import { CopySmsModal } from './components/CopySmsModal';
 import { TransferWalletModal } from './components/TransferWalletModal';
+import { StatementModal } from './components/StatementModal';
 
 type WorkspaceMode = 'collection' | 'expense';
 type MobileTab = 'donation' | 'expense' | 'list' | 'summary';
@@ -176,6 +185,8 @@ export default function App() {
   const [entries, setEntries] = useState<DonationEntry[]>(() => loadLocalEntries());
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(() => loadLocalExpenses());
   const [transfers, setTransfers] = useState<WalletTransfer[]>(() => loadLocalTransfers());
+  const [customVillages, setCustomVillages] = useState<string[]>(() => loadCustomVillages());
+  const [hiddenVillages, setHiddenVillages] = useState<string[]>(() => loadHiddenVillages());
 
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -185,6 +196,7 @@ export default function App() {
 
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [isStatementModalOpen, setIsStatementModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
@@ -445,6 +457,7 @@ export default function App() {
         : `কাজের টাকা ${formatTaka(newEntry.workAmount)}`;
 
     setEntries((prev) => [newEntry, ...prev]);
+    handleAddVillage(newEntry.village);
 
     try {
       await saveDonationToFirestore(newEntry);
@@ -562,6 +575,9 @@ export default function App() {
 
     const reversedForTop = [...newEntries].reverse();
     setEntries((prev) => [...reversedForTop, ...prev]);
+    for (const item of newEntries) {
+      if (item.village) handleAddVillage(item.village);
+    }
 
     try {
       await saveDonationsBatchToFirestore(reversedForTop);
@@ -730,6 +746,7 @@ export default function App() {
       setEntries((prev) =>
         prev.map((item) => (item.localId === updated.localId ? finalEntry : item))
       );
+      handleAddVillage(finalEntry.village);
       setEditingEntry(null);
       showToast('তথ্য সফলভাবে আপডেট হয়েছে।');
     } catch (err) {
@@ -1029,6 +1046,39 @@ export default function App() {
     () => Array.from(new Set(entries.map((e) => e.collector).filter(Boolean))),
     [entries]
   );
+
+  const villageOptions = useMemo(
+    () =>
+      buildVillageOptions(
+        entries.map((e) => e.village),
+        customVillages,
+        hiddenVillages
+      ),
+    [entries, customVillages, hiddenVillages]
+  );
+
+  const handleAddVillage = useCallback(
+    (name: string) => {
+      const clean = name.trim();
+      if (!clean || clean === 'অনির্ধারিত') return;
+      const currentCustom = loadCustomVillages();
+      const currentHidden = loadHiddenVillages();
+      const res = addVillageToLists(clean, currentCustom, currentHidden);
+      setCustomVillages(res.custom);
+      setHiddenVillages(res.hidden);
+    },
+    []
+  );
+
+  const handleRemoveVillage = useCallback((name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const currentCustom = loadCustomVillages();
+    const currentHidden = loadHiddenVillages();
+    const res = removeVillageFromLists(clean, currentCustom, currentHidden);
+    setCustomVillages(res.custom);
+    setHiddenVillages(res.hidden);
+  }, []);
 
   const knownSpenders = useMemo(
     () => Array.from(new Set(expenses.map((e) => e.spender).filter(Boolean))),
@@ -1469,6 +1519,9 @@ export default function App() {
               <DonationEntryForm
                 defaultCollector={defaultCollectorName}
                 knownCollectors={knownCollectors}
+                villageOptions={villageOptions}
+                onAddVillage={handleAddVillage}
+                onRemoveVillage={handleRemoveVillage}
                 onSubmit={handleAddDonation}
                 onOpenScan={() => setIsScanModalOpen(true)}
                 isSubmitting={isSubmitting}
@@ -1489,6 +1542,9 @@ export default function App() {
                 <DonationEntryForm
                   defaultCollector={defaultCollectorName}
                   knownCollectors={knownCollectors}
+                  villageOptions={villageOptions}
+                  onAddVillage={handleAddVillage}
+                  onRemoveVillage={handleRemoveVillage}
                   onSubmit={handleAddDonation}
                   onOpenScan={() => setIsScanModalOpen(true)}
                   isSubmitting={isSubmitting}
@@ -1613,6 +1669,7 @@ export default function App() {
                   setMobileTab('list');
                   setDesktopRightTab('list');
                 }}
+                onOpenStatement={() => setIsStatementModalOpen(true)}
               />
 
               {/* Download & Backup Card */}
@@ -1626,6 +1683,14 @@ export default function App() {
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsStatementModalOpen(true)}
+                    className="col-span-2 min-h-[48px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 active:scale-[0.985] text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                  >
+                    <FileDown className="w-4 h-4 text-emerald-100 shrink-0" aria-hidden="true" />
+                    <span>১-পৃষ্ঠার স্টেটমেন্ট ডাউনলোড (PDF / PNG)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1783,6 +1848,9 @@ export default function App() {
       {editingEntry && (
         <EditEntryModal
           entry={editingEntry}
+          villageOptions={villageOptions}
+          onAddVillage={handleAddVillage}
+          onRemoveVillage={handleRemoveVillage}
           onConfirmUpdate={handleConfirmUpdate}
           onClose={() => setEditingEntry(null)}
           isUpdating={isMutatingRow}
@@ -1897,6 +1965,9 @@ export default function App() {
         <ScanListModal
           defaultCollector={defaultCollectorName}
           knownCollectors={knownCollectors}
+          villageOptions={villageOptions}
+          onAddVillage={handleAddVillage}
+          onRemoveVillage={handleRemoveVillage}
           onImportItems={handleImportScannedDonations}
           onClose={() => setIsScanModalOpen(false)}
         />
@@ -1919,6 +1990,19 @@ export default function App() {
           nagadBalance={stats.nagadBalance}
           onTransfer={handleTransferToCash}
           onClose={() => setTransferModalFrom(null)}
+        />
+      )}
+
+      {/* One-Page Statement Preview & Download Modal */}
+      {isStatementModalOpen && (
+        <StatementModal
+          entries={entries}
+          expenses={expenses}
+          cashBalance={stats.cashBalance}
+          bkashBalance={stats.bkashBalance}
+          nagadBalance={stats.nagadBalance}
+          onNotify={(msg) => showToast(msg)}
+          onClose={() => setIsStatementModalOpen(false)}
         />
       )}
     </div>

@@ -12,6 +12,7 @@ import {
   Banknote,
   Smartphone,
   Trash2,
+  FileDown,
 } from 'lucide-react';
 import {
   DonationEntry,
@@ -33,6 +34,7 @@ interface SummaryBreakdownProps {
   onSelectVillageFilter: (village: string) => void;
   onSelectCollectorFilter: (collector: string) => void;
   onSelectExpenseCategoryFilter: (category: string) => void;
+  onOpenStatement?: () => void;
 }
 
 interface EnrichedGroupSummary extends GroupSummary {
@@ -183,6 +185,7 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   onSelectVillageFilter,
   onSelectCollectorFilter,
   onSelectExpenseCategoryFilter,
+  onOpenStatement,
 }) => {
   const villagePaidMap = buildPaidMap(entries, 'village');
   const collectorPaidMap = buildPaidMap(entries, 'collector');
@@ -247,11 +250,23 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
             </p>
           </div>
 
-          <div className="rounded-xl bg-white/10 backdrop-blur-xs border border-white/15 px-4 py-2.5 text-right">
-            <p className="text-[11px] text-blue-100/85 font-medium">মোট তালিকাভুক্ত (চাঁদা+কাজ)</p>
-            <p className="font-num text-xl font-extrabold mt-0.5 text-amber-300">
-              {formatTaka(totalCollection)}
-            </p>
+          <div className="flex flex-col items-end gap-2">
+            <div className="rounded-xl bg-white/10 backdrop-blur-xs border border-white/15 px-4 py-2.5 text-right">
+              <p className="text-[11px] text-blue-100/85 font-medium">মোট তালিকাভুক্ত (চাঁদা+কাজ)</p>
+              <p className="font-num text-xl font-extrabold mt-0.5 text-amber-300">
+                {formatTaka(totalCollection)}
+              </p>
+            </div>
+            {onOpenStatement && (
+              <button
+                type="button"
+                onClick={onOpenStatement}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 active:scale-[0.98] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              >
+                <FileDown className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                <span>১-পৃষ্ঠার স্টেটমেন্ট</span>
+              </button>
+            )}
           </div>
         </div>
 

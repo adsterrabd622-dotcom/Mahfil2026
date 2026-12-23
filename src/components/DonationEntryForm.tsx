@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, Loader2, Send, AlertCircle, Camera } from 'lucide-react';
-import { DonationFormValues, PRESET_VILLAGES, QUICK_AMOUNTS } from '../types';
+import { Loader2, Send, AlertCircle, Camera } from 'lucide-react';
+import { DonationFormValues, QUICK_AMOUNTS } from '../types';
 import { formatTaka, normalizeDigits, parseAmount } from '../utils/format';
+import { VillagePicker } from './VillagePicker';
 
 interface DonationEntryFormProps {
   defaultCollector: string;
   knownCollectors: string[];
+  villageOptions: string[];
+  onAddVillage: (name: string) => void;
+  onRemoveVillage: (name: string) => void;
   onSubmit: (values: DonationFormValues) => Promise<void>;
   onOpenScan: () => void;
   isSubmitting: boolean;
@@ -17,18 +21,20 @@ const VILLAGE_STORAGE_KEY = 'mahfil_last_village';
 export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
   defaultCollector,
   knownCollectors,
+  villageOptions,
+  onAddVillage,
+  onRemoveVillage,
   onSubmit,
   onOpenScan,
   isSubmitting,
 }) => {
   const [donorName, setDonorName] = useState('');
   const [village, setVillage] = useState<string>(() => {
-    return localStorage.getItem(VILLAGE_STORAGE_KEY) || PRESET_VILLAGES[0];
-  });
-  const [customVillage, setCustomVillage] = useState<string>(() => {
     const saved = localStorage.getItem(VILLAGE_STORAGE_KEY) || '';
-    return saved && !(PRESET_VILLAGES as readonly string[]).includes(saved) ? saved : '';
+    if (saved && villageOptions.includes(saved)) return saved;
+    return villageOptions[0] || saved || '';
   });
+  const [customVillage, setCustomVillage] = useState<string>('');
   const [amountInput, setAmountInput] = useState('');
   const [workAmountInput, setWorkAmountInput] = useState('');
   const [collector, setCollector] = useState<string>(() => {
@@ -44,19 +50,20 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
     }
   }, [defaultCollector, collector]);
 
-  const isPresetSelected = (v: string) => village === v && customVillage.trim() === '';
+  useEffect(() => {
+    if (!village && villageOptions.length > 0) {
+      setVillage(villageOptions[0]);
+    }
+  }, [village, villageOptions]);
 
-  const handleSelectPresetVillage = (preset: string) => {
-    setVillage(preset);
+  const handleSelectVillage = (selected: string) => {
+    setVillage(selected);
     setCustomVillage('');
     setValidationError(null);
   };
 
   const handleCustomVillageChange = (value: string) => {
     setCustomVillage(value);
-    if (value.trim()) {
-      setVillage(value.trim());
-    }
     setValidationError(null);
   };
 
@@ -102,6 +109,7 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       localStorage.removeItem(COLLECTOR_STORAGE_KEY);
     }
     localStorage.setItem(VILLAGE_STORAGE_KEY, finalVillage);
+    onAddVillage(finalVillage);
 
     await onSubmit({
       donorName: finalDonor,
@@ -112,6 +120,8 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
       note: note.trim(),
     });
 
+    setVillage(finalVillage);
+    setCustomVillage('');
     setDonorName('');
     setAmountInput('');
     setWorkAmountInput('');
@@ -134,10 +144,10 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-10px_rgba(30,58,138,0.1)] overflow-hidden"
+      className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_28px_-10px_rgba(30,58,138,0.1)]"
     >
       {/* Royal Sapphire Header */}
-      <div className="bg-collection-gradient px-4 py-3 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
+      <div className="bg-collection-gradient rounded-t-2xl px-4 py-3 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-sm sm:text-base font-bold truncate">নতুন চাঁদা এন্ট্রি</h2>
           <p className="hidden sm:block text-[11px] text-blue-100/90 mt-0.5">
@@ -188,50 +198,19 @@ export const DonationEntryForm: React.FC<DonationEntryFormProps> = ({
         </div>
 
         {/* Village Selection */}
-        <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="custom-village" className="block text-xs font-semibold text-slate-700">
-              গ্রাম <span className="text-rose-600">*</span>
-            </label>
-            <span className="text-[11px] text-slate-500 truncate max-w-[190px]">
-              নির্বাচিত · <strong className="text-blue-700">{customVillage.trim() || village}</strong>
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="গ্রাম নির্বাচন করুন">
-            {PRESET_VILLAGES.map((preset) => {
-              const active = isPresetSelected(preset);
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => handleSelectPresetVillage(preset)}
-                  className={`h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all active:scale-[0.97] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap truncate ${
-                    active
-                      ? 'bg-collection-gradient border-transparent text-white shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50/50 hover:border-blue-200'
-                  }`}
-                >
-                  {active && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                  <span className="truncate">{preset}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <input
-            id="custom-village"
-            type="text"
-            value={customVillage}
-            onChange={(e) => handleCustomVillageChange(e.target.value)}
-            placeholder="অন্য গ্রাম হলে এখানে লিখুন..."
-            disabled={isSubmitting}
-            className={`w-full h-9 sm:h-10 px-3.5 text-sm rounded-xl border bg-slate-50/70 text-slate-900 placeholder:text-slate-400 placeholder:text-xs focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition-all ${
-              customVillage.trim() ? 'border-blue-600 bg-white' : 'border-slate-200'
-            }`}
-          />
-        </div>
+        <VillagePicker
+          idPrefix="entry"
+          villageOptions={villageOptions}
+          selectedVillage={village}
+          customVillage={customVillage}
+          onSelectVillage={handleSelectVillage}
+          onCustomVillageChange={handleCustomVillageChange}
+          onAddVillage={onAddVillage}
+          onRemoveVillage={onRemoveVillage}
+          disabled={isSubmitting}
+          tone="blue"
+          required
+        />
 
         {/* Amount + Quick Amount Buttons */}
         <div className="space-y-1.5">

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { PRESET_VILLAGES, ScannedDonationItem } from '../types';
 import { formatTaka, normalizeDigits, parseAmount } from '../utils/format';
+import { VillagePicker } from './VillagePicker';
 
 interface EditableScannedRow extends ScannedDonationItem {
   tempId: string;
@@ -22,6 +23,9 @@ interface EditableScannedRow extends ScannedDonationItem {
 interface ScanListModalProps {
   defaultCollector: string;
   knownCollectors: string[];
+  villageOptions: string[];
+  onAddVillage: (name: string) => void;
+  onRemoveVillage: (name: string) => void;
   onImportItems: (items: ScannedDonationItem[], collector: string) => Promise<void>;
   onClose: () => void;
 }
@@ -98,16 +102,18 @@ async function prepareImageForScan(
 export const ScanListModal: React.FC<ScanListModalProps> = ({
   defaultCollector,
   knownCollectors,
+  villageOptions,
+  onAddVillage,
+  onRemoveVillage,
   onImportItems,
   onClose,
 }) => {
   const [defaultVillage, setDefaultVillage] = useState<string>(() => {
-    return localStorage.getItem(VILLAGE_STORAGE_KEY) || PRESET_VILLAGES[0];
-  });
-  const [customVillage, setCustomVillage] = useState<string>(() => {
     const saved = localStorage.getItem(VILLAGE_STORAGE_KEY) || '';
-    return saved && !(PRESET_VILLAGES as readonly string[]).includes(saved) ? saved : '';
+    if (saved && villageOptions.includes(saved)) return saved;
+    return villageOptions[0] || PRESET_VILLAGES[0];
   });
+  const [customVillage, setCustomVillage] = useState<string>('');
   const [collector, setCollector] = useState<string>(() => {
     return localStorage.getItem(COLLECTOR_STORAGE_KEY) || defaultCollector;
   });
@@ -320,68 +326,40 @@ export const ScanListModal: React.FC<ScanListModalProps> = ({
 
           {/* Default Village & Collector (applies if khata row has no village) */}
           <div className="bg-stone-50 rounded-xl border border-stone-200/80 p-3 space-y-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs font-semibold text-stone-700">
-                ডিফল্ট গ্রাম (খাতায় গ্রাম না লেখা থাকলে ব্যবহৃত হবে)
-              </span>
-              <span className="text-[11px] font-semibold text-emerald-800 truncate">
-                {resolvedDefaultVillage}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {PRESET_VILLAGES.map((preset) => {
-                const active = defaultVillage === preset && customVillage.trim() === '';
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={isScanning || isImporting}
-                    onClick={() => {
-                      setDefaultVillage(preset);
-                      setCustomVillage('');
-                    }}
-                    className={`h-9 px-2 rounded-lg text-xs font-medium border transition-colors flex items-center justify-center gap-1 cursor-pointer truncate ${
-                      active
-                        ? 'bg-emerald-800 border-emerald-800 text-white'
-                        : 'bg-white border-stone-200 text-stone-800 hover:bg-stone-100'
-                    }`}
-                  >
-                    {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
-                    <span className="truncate">{preset}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <VillagePicker
+              idPrefix="scan"
+              label="ডিফল্ট গ্রাম (খাতায় গ্রাম না লেখা থাকলে ব্যবহৃত হবে)"
+              villageOptions={villageOptions}
+              selectedVillage={defaultVillage}
+              customVillage={customVillage}
+              onSelectVillage={(v) => {
+                setDefaultVillage(v);
+                setCustomVillage('');
+              }}
+              onCustomVillageChange={setCustomVillage}
+              onAddVillage={onAddVillage}
+              onRemoveVillage={onRemoveVillage}
+              disabled={isScanning || isImporting}
+              tone="emerald"
+              compact
+            />
+            <div>
               <input
                 type="text"
-                value={customVillage}
-                onChange={(e) => {
-                  setCustomVillage(e.target.value);
-                  if (e.target.value.trim()) setDefaultVillage(e.target.value.trim());
-                }}
-                placeholder="অন্য গ্রাম হলে লিখুন..."
+                list="scan-collectors-list"
+                value={collector}
+                onChange={(e) => setCollector(e.target.value)}
+                placeholder="আদায়কারী (খালি রাখলে কমেটি)"
                 disabled={isScanning || isImporting}
-                className="h-9 px-3 text-xs rounded-lg border border-stone-200 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700"
+                className="w-full h-9 px-3 text-xs rounded-lg border border-stone-200 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700"
               />
-              <div>
-                <input
-                  type="text"
-                  list="scan-collectors-list"
-                  value={collector}
-                  onChange={(e) => setCollector(e.target.value)}
-                  placeholder="আদায়কারী (খালি রাখলে কমেটি)"
-                  disabled={isScanning || isImporting}
-                  className="w-full h-9 px-3 text-xs rounded-lg border border-stone-200 bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-emerald-700"
-                />
-                {uniqueCollectors.length > 0 && (
-                  <datalist id="scan-collectors-list">
-                    {uniqueCollectors.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
-                )}
-              </div>
+              {uniqueCollectors.length > 0 && (
+                <datalist id="scan-collectors-list">
+                  {uniqueCollectors.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              )}
             </div>
           </div>
 
