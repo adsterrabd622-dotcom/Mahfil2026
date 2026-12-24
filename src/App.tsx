@@ -569,6 +569,7 @@ export default function App() {
       collector: collectorName,
       note: item.note,
       paid: item.paid,
+      paidAtMs: item.paid ? baseNowMs + idx : undefined,
       syncedToSheet: false,
       createdAtMs: baseNowMs + idx,
     }));
@@ -831,13 +832,17 @@ export default function App() {
     paymentRef: string,
     autoCopySms: boolean,
     paidAmount: number,
-    paidWorkAmount: number
+    paidWorkAmount: number,
+    chosenPaidAtMs: number
   ) => {
     if (!confirmPaidTarget) return;
     const target = confirmPaidTarget;
     const amountChanged =
       paidAmount !== target.amount || paidWorkAmount !== (Number(target.workAmount) || 0);
-    const paidAtMs = Date.now();
+    const paidAtMs =
+      typeof chosenPaidAtMs === 'number' && Number.isFinite(chosenPaidAtMs) && chosenPaidAtMs > 0
+        ? Math.round(chosenPaidAtMs)
+        : Date.now();
     const updatedEntry: DonationEntry = {
       ...target,
       amount: paidAmount,
@@ -986,6 +991,72 @@ export default function App() {
     } finally {
       setIsMutatingRow(false);
     }
+  };
+
+  const handleUpdatePaidDate = async (newPaidAtMs: number) => {
+    if (!undoPaidTarget) return;
+    setIsMutatingRow(true);
+    setSyncError(null);
+    try {
+      const updated: DonationEntry = {
+        ...undoPaidTarget,
+        paid: true,
+        paidAtMs: Math.round(newPaidAtMs),
+      };
+      await updateDonationFieldsInFirestore(
+        updated.localId,
+        { paid: true, paidAtMs: updated.paidAtMs },
+        updated
+      );
+      setEntries((prev) =>
+        prev.map((item) => (item.localId === updated.localId ? updated : item))
+      );
+      setUndoPaidTarget(null);
+      showToast(`${updated.donorName}-এর টাকা পরিশোধের তারিখ আপডেট হয়েছে।`);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'তারিখ আপডেট করতে সমস্যা হয়েছে।');
+    } finally {
+      setIsMutatingRow(false);
+    }
+  };
+
+  const handleAssignTodayToEntries = async (localIds: string[]) => {
+    if (localIds.length === 0) return;
+    const nowMs = Date.now();
+    const idSet = new Set(localIds);
+    const updatedList: DonationEntry[] = entries
+      .filter((item) => idSet.has(item.localId))
+      .map((item) => ({
+        ...item,
+        paid: true,
+        paidAtMs: nowMs,
+      }));
+
+    if (updatedList.length === 0) return;
+
+    setEntries((prev) =>
+      prev.map((item) =>
+        idSet.has(item.localId) ? { ...item, paid: true, paidAtMs: nowMs } : item
+      )
+    );
+
+    void Promise.all(
+      updatedList.map((item) =>
+        updateDonationFieldsInFirestore(
+          item.localId,
+          { paid: true, paidAtMs: nowMs },
+          item
+        )
+      )
+    ).catch((err) => {
+      if (isPermissionDeniedError(err)) {
+        setSyncError(
+          'Firebase Firestore Rules অনুমতি না থাকায় পরিবর্তন অন্য ফোনে সিঙ্ক হয়নি।'
+        );
+      }
+    });
+
+    showToast(`${updatedList.length} জনের আদায় আজকের তারিখে যুক্ত হয়েছে!`);
   };
 
   const stats = useMemo(() => {
@@ -1668,6 +1739,7 @@ export default function App() {
                 nagadBalance={stats.nagadBalance}
                 onOpenTransfer={(fromMethod) => setTransferModalFrom(fromMethod)}
                 onDeleteTransfer={(tr) => void handleDeleteTransfer(tr)}
+                onAssignTodayToEntries={handleAssignTodayToEntries}
                 onSelectVillageFilter={(village) => {
                   setWorkspaceMode('collection');
                   setSelectedVillage(village);
@@ -1974,6 +2046,7 @@ export default function App() {
         <UndoPaidModal
           entry={undoPaidTarget}
           onConfirmUndo={handleConfirmUndoPaid}
+          onUpdatePaidDate={handleUpdatePaidDate}
           onCancel={() => setUndoPaidTarget(null)}
           isProcessing={isMutatingRow}
         />

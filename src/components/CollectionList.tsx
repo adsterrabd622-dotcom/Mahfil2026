@@ -10,16 +10,14 @@ import {
   Camera,
   MoreVertical,
   MessageSquareText,
-  CalendarDays,
   Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { DonationEntry, PRESET_VILLAGES } from '../types';
 import {
-  computeDailyCollectionSummary,
   formatPaidDateTimeCompact,
   formatTaka,
-  groupPaidEntriesByDate,
-  PaidDateGroup,
+  getEntryPaidTimestamp,
 } from '../utils/format';
 
 export type PaymentFilter = 'all' | 'paid' | 'unpaid';
@@ -63,16 +61,12 @@ export const CollectionList: React.FC<CollectionListProps> = ({
 }) => {
   const [internalPaymentFilter, setInternalPaymentFilter] = useState<PaymentFilter>('all');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [selectedDateKey, setSelectedDateKey] = useState<string>('');
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const paymentFilter = controlledPaymentFilter ?? internalPaymentFilter;
   const setPaymentFilter = (next: PaymentFilter) => {
     setInternalPaymentFilter(next);
     onPaymentFilterChange?.(next);
-    if (next === 'unpaid') {
-      setSelectedDateKey('');
-    }
   };
 
   useEffect(() => {
@@ -136,32 +130,19 @@ export const CollectionList: React.FC<CollectionListProps> = ({
     [baseMatchedEntries]
   );
   const paidFiltered = useMemo(
-    () => baseMatchedEntries.filter((e) => e.paid),
+    () =>
+      baseMatchedEntries
+        .filter((e) => e.paid)
+        .sort((a, b) => getEntryPaidTimestamp(b) - getEntryPaidTimestamp(a)),
     [baseMatchedEntries]
-  );
-
-  const paidDateGroups = useMemo(
-    () => groupPaidEntriesByDate(paidFiltered),
-    [paidFiltered]
-  );
-
-  const visiblePaidGroups = useMemo(() => {
-    if (!selectedDateKey) return paidDateGroups;
-    return paidDateGroups.filter((g) => g.dateKey === selectedDateKey);
-  }, [paidDateGroups, selectedDateKey]);
-
-  const dailySummary = useMemo(
-    () => computeDailyCollectionSummary(entries),
-    [entries]
   );
 
   const filteredEntriesCount =
     paymentFilter === 'paid'
-      ? visiblePaidGroups.reduce((sum, g) => sum + g.entries.length, 0)
+      ? paidFiltered.length
       : paymentFilter === 'unpaid'
       ? unpaidFiltered.length
-      : unpaidFiltered.length +
-        visiblePaidGroups.reduce((sum, g) => sum + g.entries.length, 0);
+      : unpaidFiltered.length + paidFiltered.length;
 
   const unpaidFilteredTotal = unpaidFiltered.reduce(
     (sum, e) => sum + e.amount + (Number(e.workAmount) || 0),
@@ -171,27 +152,23 @@ export const CollectionList: React.FC<CollectionListProps> = ({
     (sum, e) => sum + e.amount + (Number(e.workAmount) || 0),
     0
   );
-  const visiblePaidTotal = visiblePaidGroups.reduce((sum, g) => sum + g.totalAmount, 0);
 
   const filteredTotal =
     paymentFilter === 'paid'
-      ? visiblePaidTotal
+      ? paidFilteredTotal
       : paymentFilter === 'unpaid'
       ? unpaidFilteredTotal
-      : unpaidFilteredTotal + visiblePaidTotal;
+      : unpaidFilteredTotal + paidFilteredTotal;
 
   const paidCount = entries.filter((e) => e.paid).length;
   const unpaidCount = entries.length - paidCount;
 
   const hasMenuFilters = Boolean(selectedVillage || selectedCollector);
   const hasFilters = Boolean(
-    searchQuery || hasMenuFilters || paymentFilter !== 'all' || selectedDateKey
+    searchQuery || hasMenuFilters || paymentFilter !== 'all'
   );
 
-  const activeFilterSummary = [
-    selectedVillage,
-    selectedCollector,
-  ].filter(Boolean);
+  const activeFilterSummary = [selectedVillage, selectedCollector].filter(Boolean);
 
   const showUnpaidSection = paymentFilter === 'all' || paymentFilter === 'unpaid';
   const showPaidSection = paymentFilter === 'all' || paymentFilter === 'paid';
@@ -202,14 +179,6 @@ export const CollectionList: React.FC<CollectionListProps> = ({
       : entry.paymentMethod === 'nagad'
       ? 'নগদ'
       : 'ক্যাশ';
-
-  const renderMethodBreakdown = (group: PaidDateGroup) => {
-    const parts: string[] = [];
-    if (group.cashTotal > 0) parts.push(`ক্যাশ ${formatTaka(group.cashTotal)}`);
-    if (group.bkashTotal > 0) parts.push(`বিকাশ ${formatTaka(group.bkashTotal)}`);
-    if (group.nagadTotal > 0) parts.push(`নগদ ${formatTaka(group.nagadTotal)}`);
-    return parts.join(' · ');
-  };
 
   const renderMobileCard = (entry: DonationEntry) => {
     const rowTotal = entry.amount + (entry.workAmount || 0);
@@ -613,7 +582,6 @@ export const CollectionList: React.FC<CollectionListProps> = ({
                         onSearchChange('');
                         onVillageFilterChange('');
                         onCollectorFilterChange('');
-                        setSelectedDateKey('');
                         setPaymentFilter('all');
                         setIsMenuOpen(false);
                       }}
@@ -691,115 +659,17 @@ export const CollectionList: React.FC<CollectionListProps> = ({
           </button>
         </div>
 
-        {/* Compact Today vs Yesterday Daily Collection Strip */}
-        {paidCount > 0 && showPaidSection && (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedDateKey === dailySummary.todayKey) {
-                  setSelectedDateKey('');
-                } else {
-                  setPaymentFilter('paid');
-                  setSelectedDateKey(dailySummary.todayKey);
-                }
-              }}
-              className={`rounded-xl border px-3 py-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
-                selectedDateKey === dailySummary.todayKey
-                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50/80 border-emerald-200/80 text-emerald-900 hover:bg-emerald-100/70'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span
-                  className={`text-[11px] font-bold ${
-                    selectedDateKey === dailySummary.todayKey
-                      ? 'text-emerald-50'
-                      : 'text-emerald-700'
-                  }`}
-                >
-                  আজকের আদায়
-                </span>
-                <span
-                  className={`text-[10.5px] font-semibold ${
-                    selectedDateKey === dailySummary.todayKey
-                      ? 'text-emerald-100'
-                      : 'text-emerald-700/80'
-                  }`}
-                >
-                  {dailySummary.todayCount} জন
-                </span>
-              </div>
-              <p className="font-num text-sm sm:text-base font-extrabold mt-0.5 leading-tight">
-                {formatTaka(dailySummary.todayTotal)}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedDateKey === dailySummary.yesterdayKey) {
-                  setSelectedDateKey('');
-                } else {
-                  setPaymentFilter('paid');
-                  setSelectedDateKey(dailySummary.yesterdayKey);
-                }
-              }}
-              className={`rounded-xl border px-3 py-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
-                selectedDateKey === dailySummary.yesterdayKey
-                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                  : 'bg-indigo-50/70 border-indigo-200/80 text-indigo-950 hover:bg-indigo-100/70'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span
-                  className={`text-[11px] font-bold ${
-                    selectedDateKey === dailySummary.yesterdayKey
-                      ? 'text-indigo-50'
-                      : 'text-indigo-700'
-                  }`}
-                >
-                  গতকালকের আদায়
-                </span>
-                <span
-                  className={`text-[10.5px] font-semibold ${
-                    selectedDateKey === dailySummary.yesterdayKey
-                      ? 'text-indigo-100'
-                      : 'text-indigo-700/80'
-                  }`}
-                >
-                  {dailySummary.yesterdayCount} জন
-                </span>
-              </div>
-              <p className="font-num text-sm sm:text-base font-extrabold mt-0.5 leading-tight">
-                {formatTaka(dailySummary.yesterdayTotal)}
-              </p>
-            </button>
-          </div>
-        )}
-
-        {/* Active Filter Strip (Only visible when filtered via 3-dot menu or date card) */}
-        {(hasMenuFilters || selectedDateKey) && (
+        {/* Active Filter Strip (Only visible when filtered via 3-dot menu) */}
+        {hasMenuFilters && (
           <div className="flex items-center justify-between gap-2 rounded-lg bg-blue-50/70 border border-blue-200/70 px-2.5 py-1.5 text-[11px]">
             <span className="text-blue-800 font-semibold truncate">
-              ফিল্টার:{' '}
-              {[
-                ...activeFilterSummary,
-                selectedDateKey === dailySummary.todayKey
-                  ? 'আজকের আদায়'
-                  : selectedDateKey === dailySummary.yesterdayKey
-                  ? 'গতকালকের আদায়'
-                  : selectedDateKey,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
+              ফিল্টার: {activeFilterSummary.join(' · ')}
             </span>
             <button
               type="button"
               onClick={() => {
                 onVillageFilterChange('');
                 onCollectorFilterChange('');
-                setSelectedDateKey('');
               }}
               className="text-blue-700 hover:text-rose-600 font-bold inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
             >
@@ -829,39 +699,24 @@ export const CollectionList: React.FC<CollectionListProps> = ({
             <FileSpreadsheet className="w-6 h-6" aria-hidden="true" />
           </div>
           <h3 className="mt-4 text-base font-bold text-slate-900">
-            {selectedDateKey
-              ? 'এই তারিখে কোনো আদায় নেই'
-              : hasFilters
+            {hasFilters
               ? 'এই ফিল্টারে কোনো তথ্য পাওয়া যায়নি'
               : 'এখনো কোনো এন্ট্রি নেই'}
           </h3>
           <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-            {selectedDateKey
-              ? 'অন্য তারিখ দেখতে উপরের ফিল্টারটি মুছুন।'
-              : hasFilters
+            {hasFilters
               ? 'ফিল্টার পরিবর্তন করে আবার চেষ্টা করুন।'
               : 'নতুন চাঁদা এন্ট্রি ফর্ম থেকে প্রথম দাতার নাম, গ্রাম ও টাকা যুক্ত করুন অথবা খাতার ছবি স্ক্যান করুন।'}
           </p>
-          {selectedDateKey ? (
+          {!hasFilters && (
             <button
               type="button"
-              onClick={() => setSelectedDateKey('')}
-              className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={onOpenScan}
+              className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-collection-gradient hover:opacity-95 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-all cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>সব তারিখ দেখুন</span>
+              <Camera className="w-4 h-4" aria-hidden="true" />
+              <span>খাতা স্ক্যান করে যোগ করুন</span>
             </button>
-          ) : (
-            !hasFilters && (
-              <button
-                type="button"
-                onClick={onOpenScan}
-                className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-collection-gradient hover:opacity-95 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-all cursor-pointer"
-              >
-                <Camera className="w-4 h-4" aria-hidden="true" />
-                <span>খাতা স্ক্যান করে যোগ করুন</span>
-              </button>
-            )
           )}
         </div>
       ) : (
@@ -910,97 +765,46 @@ export const CollectionList: React.FC<CollectionListProps> = ({
             </section>
           )}
 
-          {/* === SECTION 2: PAID (পরিশোধিত তালিকা — তারিখ অনুযায়ী আলাদা আলাদা) === */}
-          {showPaidSection && visiblePaidGroups.length > 0 && (
-            <section aria-label="পরিশোধিত তালিকা তারিখ অনুযায়ী">
+          {/* === SECTION 2: PAID (প্রদানকৃত তালিকা) === */}
+          {showPaidSection && paidFiltered.length > 0 && (
+            <section aria-label="প্রদানকৃত তালিকা">
               <div className="px-3.5 py-2.5 sm:px-5 bg-emerald-50/90 border-b border-emerald-200/80 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <CalendarDays className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
                   <h3 className="text-xs sm:text-sm font-bold text-emerald-900 truncate">
-                    প্রদানকৃত তালিকা (তারিখ অনুযায়ী)
+                    প্রদানকৃত তালিকা
                   </h3>
                   <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
-                    ({selectedDateKey ? filteredEntriesCount : paidFiltered.length} জন)
+                    ({paidFiltered.length} জন)
                   </span>
                 </div>
                 <span className="font-num text-xs sm:text-sm font-extrabold text-emerald-800 whitespace-nowrap">
-                  {formatTaka(selectedDateKey ? visiblePaidTotal : paidFilteredTotal)}
+                  {formatTaka(paidFilteredTotal)}
                 </span>
               </div>
 
-              <div className="divide-y divide-emerald-100">
-                {visiblePaidGroups.map((group) => {
-                  const breakdown = renderMethodBreakdown(group);
-                  return (
-                    <div key={group.dateKey}>
-                      {/* Date Group Subheader with exact date total */}
-                      <div
-                        className={`px-3.5 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b ${
-                          group.isToday
-                            ? 'bg-gradient-to-r from-emerald-100/90 to-teal-50/80 border-emerald-200'
-                            : group.isYesterday
-                            ? 'bg-gradient-to-r from-indigo-50/90 to-slate-50 border-indigo-200/70'
-                            : 'bg-slate-100/85 border-slate-200/80'
-                        }`}
-                      >
-                        <div className="flex items-baseline gap-2 min-w-0">
-                          <span
-                            className={`text-xs sm:text-[13px] font-extrabold ${
-                              group.isToday
-                                ? 'text-emerald-900'
-                                : group.isYesterday
-                                ? 'text-indigo-900'
-                                : 'text-slate-800'
-                            }`}
-                          >
-                            {group.label}
-                          </span>
-                          {group.subDate && (
-                            <span className="text-[11px] text-slate-500 font-medium truncate">
-                              {group.subDate}
-                            </span>
-                          )}
-                          <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
-                            · {group.entries.length} জন
-                          </span>
-                        </div>
+              {/* Mobile Paid Cards */}
+              <ul className="p-3 bg-emerald-50/25 space-y-2.5 md:hidden">
+                {paidFiltered.map(renderMobileCard)}
+              </ul>
 
-                        <div className="flex flex-col items-end">
-                          <span
-                            className={`font-num text-xs sm:text-sm font-extrabold whitespace-nowrap ${
-                              group.isToday
-                                ? 'text-emerald-800'
-                                : group.isYesterday
-                                ? 'text-indigo-800'
-                                : 'text-slate-900'
-                            }`}
-                          >
-                            মোট {formatTaka(group.totalAmount)}
-                          </span>
-                          {breakdown && (
-                            <span className="text-[10px] font-num font-semibold text-slate-500 whitespace-nowrap">
-                              {breakdown}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Mobile Paid Cards for this date */}
-                      <ul className="p-3 bg-emerald-50/25 space-y-2.5 md:hidden">
-                        {group.entries.map(renderMobileCard)}
-                      </ul>
-
-                      {/* Desktop Paid Rows for this date */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <tbody className="divide-y divide-emerald-100/80 text-sm">
-                            {group.entries.map(renderDesktopRow)}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  );
-                })}
+              {/* Desktop Paid Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-emerald-200/70 bg-emerald-50/60 text-xs font-semibold text-emerald-800">
+                      <th className="py-2.5 pl-5 pr-3">দাতার নাম</th>
+                      <th className="py-2.5 px-3">গ্রাম</th>
+                      <th className="py-2.5 px-3">আদায়কারী</th>
+                      <th className="py-2.5 px-3 text-right">মোট টাকা</th>
+                      <th className="py-2.5 px-3">টাকা প্রদান</th>
+                      <th className="py-2.5 pl-3 pr-5 text-right">অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-emerald-100/80 text-sm">
+                    {paidFiltered.map(renderDesktopRow)}
+                  </tbody>
+                </table>
               </div>
             </section>
           )}

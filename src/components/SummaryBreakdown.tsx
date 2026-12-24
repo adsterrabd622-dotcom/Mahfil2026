@@ -41,6 +41,7 @@ interface SummaryBreakdownProps {
   onSelectCollectorFilter: (collector: string) => void;
   onSelectExpenseCategoryFilter: (category: string) => void;
   onOpenStatement?: () => void;
+  onAssignTodayToEntries?: (localIds: string[]) => Promise<void> | void;
 }
 
 interface EnrichedGroupSummary extends GroupSummary {
@@ -192,6 +193,7 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   onSelectCollectorFilter,
   onSelectExpenseCategoryFilter,
   onOpenStatement,
+  onAssignTodayToEntries,
 }) => {
   const villagePaidMap = buildPaidMap(entries, 'village');
   const collectorPaidMap = buildPaidMap(entries, 'collector');
@@ -211,12 +213,16 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   const expenseSummaries: EnrichedGroupSummary[] = buildExpenseGroupSummaries(expenses);
 
   const mahfilTotal = entries.reduce((sum, e) => sum + e.amount, 0);
+  const mahfilPaidTotal = entries.reduce((sum, e) => (e.paid ? sum + e.amount : sum), 0);
   const workTotal = entries.reduce((sum, e) => sum + (Number(e.workAmount) || 0), 0);
-  const totalCollection = mahfilTotal + workTotal;
-  const paidAmount = entries.reduce(
-    (sum, e) => (e.paid ? sum + e.amount + (Number(e.workAmount) || 0) : sum),
+  const workPaidTotal = entries.reduce(
+    (sum, e) => (e.paid ? sum + (Number(e.workAmount) || 0) : sum),
     0
   );
+  const totalCollection = mahfilTotal + workTotal;
+  const paidCount = entries.filter((e) => e.paid).length;
+  const unpaidCount = entries.length - paidCount;
+  const paidAmount = mahfilPaidTotal + workPaidTotal;
   const unpaidAmount = totalCollection - paidAmount;
   const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
   const netFundBalance = paidAmount - totalExpense;
@@ -240,75 +246,99 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
   return (
     <div className="grid grid-cols-1 gap-4">
       {/* Comprehensive Total Financial Analysis Hero Card */}
-      <section className="bg-brand-gradient text-white rounded-2xl p-5 sm:p-6 shadow-[0_14px_34px_-12px_rgba(30,58,138,0.5)] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
-              <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>নেট ব্যালেন্স (মোট আদায় − মোট খরচ)</span>
-            </div>
-            <p
-              className={`mt-1.5 font-num text-3xl sm:text-4xl font-extrabold tracking-tight ${
-                netFundBalance >= 0 ? 'text-white' : 'text-rose-300'
-              }`}
-            >
-              {formatTaka(netFundBalance)}
-            </p>
-            <p className="text-xs text-blue-100/85 mt-1">
-              হাতে পাওয়া মোট আদায় ({formatTaka(paidAmount)}) থেকে খরচ ({formatTaka(totalExpense)}) বাদ দিয়ে অবশিষ্ট
-            </p>
-          </div>
-
-          <div className="flex flex-col items-end gap-2">
-            <div className="rounded-xl bg-white/10 backdrop-blur-xs border border-white/15 px-4 py-2.5 text-right">
-              <p className="text-[11px] text-blue-100/85 font-medium">মোট তালিকাভুক্ত (চাঁদা+কাজ)</p>
-              <p className="font-num text-xl font-extrabold mt-0.5 text-amber-300">
-                {formatTaka(totalCollection)}
+      <section className="bg-brand-gradient text-white rounded-2xl p-4 sm:p-6 shadow-[0_14px_34px_-12px_rgba(30,58,138,0.5)] space-y-4">
+        <div className="space-y-1.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold text-sky-300">
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">নেট ব্যালেন্স (মোট আদায় − খরচ)</span>
+              </div>
+              <p
+                className={`mt-1 font-num text-3xl sm:text-4xl font-extrabold tracking-tight leading-none ${
+                  netFundBalance >= 0 ? 'text-white' : 'text-rose-300'
+                }`}
+              >
+                {formatTaka(netFundBalance)}
               </p>
             </div>
+
             {onOpenStatement && (
               <button
                 type="button"
                 onClick={onOpenStatement}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 active:scale-[0.98] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 active:scale-[0.98] text-[11.5px] sm:text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <FileDown className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
-                <span>১-পৃষ্ঠার স্টেটমেন্ট</span>
+                <span>স্টেটমেন্ট</span>
               </button>
             )}
           </div>
+
+          <p className="text-[11.5px] sm:text-xs text-blue-100/85">
+            মোট আদায় ({formatTaka(paidAmount)}) থেকে খরচ ({formatTaka(totalExpense)}) বাদ দিয়ে অবশিষ্ট
+          </p>
         </div>
 
-        {/* 4-Metric Financial Breakdown Strip inside Hero */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">মোট আদায় (হাতে জমা)</p>
-            <p className="font-num text-base font-bold text-sky-300 mt-0.5">{formatTaka(paidAmount)}</p>
-            <p className="text-[10px] text-sky-200/90 mt-0.5">
-              {entries.filter((e) => e.paid).length} জন · {collectionRate}% জমা
+        {/* 6-Metric Financial Breakdown Grid: Today, Total, Mahfil, Work, Expense, Unpaid */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className="rounded-xl bg-emerald-400/15 border border-emerald-300/25 p-3">
+            <p className="text-[11px] text-emerald-100/90 font-medium">আজকের টাকা</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-emerald-300 mt-0.5 truncate">
+              {formatTaka(dailySummary.todayTotal)}
+            </p>
+            <p className="text-[10.5px] text-emerald-100/80 mt-0.5 truncate">
+              {dailySummary.todayCount} জন আজকে দিয়েছেন
             </p>
           </div>
-          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">মোট খরচ</p>
-            <p className="font-num text-base font-bold text-rose-300 mt-0.5">{formatTaka(totalExpense)}</p>
-            <p className="text-[10px] text-rose-200/90 mt-0.5">
+
+          <div className="rounded-xl bg-white/10 border border-white/12 p-3">
+            <p className="text-[11px] text-blue-100/85 font-medium">মোট টাকা (চাঁদা+কাজ)</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-amber-300 mt-0.5 truncate">
+              {formatTaka(totalCollection)}
+            </p>
+            <p className="text-[10.5px] text-blue-100/80 mt-0.5 truncate">
+              {paidCount}/{entries.length} জন · {collectionRate}% আদায়
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/10 border border-white/12 p-3">
+            <p className="text-[11px] text-blue-100/85 font-medium">মাহফিলের টাকা</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-white mt-0.5 truncate">
+              {formatTaka(mahfilTotal)}
+            </p>
+            <p className="text-[10.5px] text-sky-200/90 mt-0.5 truncate">
+              আদায় <span className="font-num font-bold">{formatTaka(mahfilPaidTotal)}</span>
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/10 border border-white/12 p-3">
+            <p className="text-[11px] text-blue-100/85 font-medium">কাজের টাকা</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-sky-300 mt-0.5 truncate">
+              {formatTaka(workTotal)}
+            </p>
+            <p className="text-[10.5px] text-sky-200/90 mt-0.5 truncate">
+              আদায় <span className="font-num font-bold">{formatTaka(workPaidTotal)}</span>
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/10 border border-white/12 p-3">
+            <p className="text-[11px] text-blue-100/85 font-medium">মোট খরচ</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-rose-300 mt-0.5 truncate">
+              {formatTaka(totalExpense)}
+            </p>
+            <p className="text-[10.5px] text-rose-200/90 mt-0.5 truncate">
               আদায়ের <span className="font-num font-bold">{expenseRatio}%</span> ব্যয়
             </p>
           </div>
-          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">বাকি পাওনা</p>
-            <p className="font-num text-base font-bold text-amber-300 mt-0.5">{formatTaka(unpaidAmount)}</p>
-            <p className="text-[10px] text-amber-200/90 mt-0.5">
-              {entries.filter((e) => !e.paid).length} জন বাকি
+
+          <div className="rounded-xl bg-white/10 border border-white/12 p-3">
+            <p className="text-[11px] text-blue-100/85 font-medium">বাকি পাওনা</p>
+            <p className="font-num text-base sm:text-lg font-extrabold text-amber-200 mt-0.5 truncate">
+              {formatTaka(unpaidAmount)}
             </p>
-          </div>
-          <div className="rounded-xl bg-white/10 border border-white/10 p-3">
-            <p className="text-[11px] text-blue-100/80">মোট তালিকাভুক্ত</p>
-            <p className="font-num text-base font-bold text-white mt-0.5">{formatTaka(totalCollection)}</p>
-            <p className="text-[10px] text-blue-100/85 mt-0.5">
-              {workTotal > 0
-                ? `মাহফিল ${formatTaka(mahfilTotal)} · কাজ ${formatTaka(workTotal)}`
-                : `${entries.length} জন দাতা`}
+            <p className="text-[10.5px] text-amber-100/85 mt-0.5 truncate">
+              {unpaidCount} জন বাকি
             </p>
           </div>
         </div>
@@ -633,17 +663,30 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
                       )}
                     </p>
                   </div>
-                  <span
-                    className={`font-num text-sm sm:text-base font-extrabold whitespace-nowrap ${
-                      group.isToday
-                        ? 'text-emerald-700'
-                        : group.isYesterday
-                        ? 'text-indigo-800'
-                        : 'text-slate-900'
-                    }`}
-                  >
-                    {formatTaka(group.totalAmount)}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {group.dateKey === 'unknown' && onAssignTodayToEntries && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onAssignTodayToEntries(group.entries.map((e) => e.localId))
+                        }
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.97] text-white text-[10.5px] font-bold whitespace-nowrap shadow-xs cursor-pointer"
+                      >
+                        আজকের আদায়ে নিন
+                      </button>
+                    )}
+                    <span
+                      className={`font-num text-sm sm:text-base font-extrabold whitespace-nowrap ${
+                        group.isToday
+                          ? 'text-emerald-700'
+                          : group.isYesterday
+                          ? 'text-indigo-800'
+                          : 'text-slate-900'
+                      }`}
+                    >
+                      {formatTaka(group.totalAmount)}
+                    </span>
+                  </div>
                 </div>
               );
             })}

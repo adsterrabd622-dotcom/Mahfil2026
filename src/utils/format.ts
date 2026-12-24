@@ -208,6 +208,23 @@ export function getTodayAndYesterdayKeys(): { todayKey: string; yesterdayKey: st
   return { todayKey, yesterdayKey };
 }
 
+export function dateKeyToTimestamp(dateKey: string): number {
+  const { todayKey } = getTodayAndYesterdayKeys();
+  if (!dateKey || dateKey === todayKey) {
+    return Date.now();
+  }
+  const parts = dateKey.split('-');
+  if (parts.length !== 3) return Date.now();
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return Date.now();
+  }
+  const now = new Date();
+  return new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds()).getTime();
+}
+
 export function getEntryPaidTimestamp(entry: DonationEntry): number {
   if (
     typeof entry.paidAtMs === 'number' &&
@@ -216,22 +233,24 @@ export function getEntryPaidTimestamp(entry: DonationEntry): number {
   ) {
     return entry.paidAtMs;
   }
+  // If created today and marked paid earlier before paidAtMs existed, it was paid today.
+  // Never fall back to older creation dates.
   if (
+    entry.paid &&
     typeof entry.createdAtMs === 'number' &&
     Number.isFinite(entry.createdAtMs) &&
     entry.createdAtMs > 0
   ) {
-    return entry.createdAtMs;
-  }
-  if (entry.dateTime) {
-    const parsed = Date.parse(entry.dateTime.replace(/,/g, ''));
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const { todayKey } = getTodayAndYesterdayKeys();
+    if (getLocalDateKey(entry.createdAtMs) === todayKey) {
+      return entry.createdAtMs;
+    }
   }
   return 0;
 }
 
 export function formatDateKeyBangla(dateKey: string): string {
-  if (!dateKey || dateKey === 'unknown') return 'তারিখ অজানা';
+  if (!dateKey || dateKey === 'unknown') return 'আগের পরিশোধ (তারিখ দেওয়া নেই)';
   const parts = dateKey.split('-');
   if (parts.length !== 3) return dateKey;
   const year = Number(parts[0]);
@@ -251,8 +270,8 @@ export function formatFriendlyDateLabel(dateKey: string): {
 } {
   if (!dateKey || dateKey === 'unknown') {
     return {
-      label: 'তারিখ অজানা',
-      subDate: '',
+      label: 'আগের পরিশোধ (তারিখ দেওয়া নেই)',
+      subDate: 'কার্ডে ক্লিক করে তারিখ সেট করা যাবে',
       isToday: false,
       isYesterday: false,
     };
@@ -271,7 +290,7 @@ export function formatFriendlyDateLabel(dateKey: string): {
 
 export function formatPaidDateTimeCompact(entry: DonationEntry): string {
   const ts = getEntryPaidTimestamp(entry);
-  if (ts <= 0) return entry.dateTime || 'তারিখ নেই';
+  if (ts <= 0) return 'তারিখ যুক্ত নেই';
   const dateKey = getLocalDateKey(ts);
   const { label } = formatFriendlyDateLabel(dateKey);
   const timeStr = new Intl.DateTimeFormat('en-US', {
