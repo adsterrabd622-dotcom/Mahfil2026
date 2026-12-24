@@ -829,12 +829,18 @@ export default function App() {
   const handleConfirmPaid = async (
     method: PaymentMethod,
     paymentRef: string,
-    autoCopySms: boolean
+    autoCopySms: boolean,
+    paidAmount: number,
+    paidWorkAmount: number
   ) => {
     if (!confirmPaidTarget) return;
     const target = confirmPaidTarget;
+    const amountChanged =
+      paidAmount !== target.amount || paidWorkAmount !== (Number(target.workAmount) || 0);
     const updatedEntry: DonationEntry = {
       ...target,
+      amount: paidAmount,
+      workAmount: paidWorkAmount,
       paid: true,
       paymentMethod: method,
       paymentRef: paymentRef || undefined,
@@ -848,6 +854,8 @@ export default function App() {
     void updateDonationFieldsInFirestore(
       target.localId,
       {
+        amount: paidAmount,
+        workAmount: paidWorkAmount,
         paid: true,
         paymentMethod: method,
         paymentRef,
@@ -863,6 +871,13 @@ export default function App() {
       });
     });
 
+    if (amountChanged && token && sheetConfig && target.syncedToSheet && target.rowNumber) {
+      void updateDonationRow(token, sheetConfig, updatedEntry).catch(() => {
+        // Keep local & Firestore update intact if sheet sync fails silently
+      });
+    }
+
+    const totalPaid = paidAmount + paidWorkAmount;
     const methodText =
       method === 'bkash' ? 'বিকাশ' : method === 'nagad' ? 'নগদ' : 'ক্যাশ';
 
@@ -870,13 +885,13 @@ export default function App() {
       const smsText = buildConfirmationSms(updatedEntry, method, paymentRef);
       const copied = await copyTextToClipboard(smsText);
       if (copied) {
-        showToast(`${target.donorName} — ${methodText} সেভ ও SMS কপি হয়েছে!`);
+        showToast(`${target.donorName} — ${formatTaka(totalPaid)} (${methodText}) সেভ ও SMS কপি হয়েছে!`);
       } else {
-        showToast(`${target.donorName} — ${methodText} মাধ্যমে পরিশোধ সেভ হয়েছে।`);
+        showToast(`${target.donorName} — ${formatTaka(totalPaid)} (${methodText}) সেভ হয়েছে।`);
         setSmsTarget(updatedEntry);
       }
     } else {
-      showToast(`${target.donorName} — ${methodText} মাধ্যমে পরিশোধ চিহ্নিত হয়েছে।`);
+      showToast(`${target.donorName} — ${formatTaka(totalPaid)} (${methodText}) পরিশোধ সেভ হয়েছে।`);
     }
   };
 
