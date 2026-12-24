@@ -45,6 +45,7 @@ service cloud.firestore {
           'collector',
           'note',
           'paid',
+          'paidAtMs',
           'paymentMethod',
           'paymentRef',
           'syncedToSheet',
@@ -62,6 +63,7 @@ service cloud.firestore {
         && data.collector is string && data.collector.size() >= 1 && data.collector.size() <= 100
         && data.note is string && data.note.size() <= 300
         && data.paid is bool
+        && (!('paidAtMs' in data) || data.paidAtMs == null || (data.paidAtMs is int && data.paidAtMs > 0))
         && (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['cash', 'bkash', 'nagad'])
         && (!('paymentRef' in data) || data.paymentRef is string && data.paymentRef.size() <= 120)
         && data.syncedToSheet is bool
@@ -91,6 +93,7 @@ service cloud.firestore {
           'collector',
           'note',
           'paid',
+          'paidAtMs',
           'paymentMethod',
           'paymentRef',
           'syncedToSheet',

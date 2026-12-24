@@ -837,11 +837,13 @@ export default function App() {
     const target = confirmPaidTarget;
     const amountChanged =
       paidAmount !== target.amount || paidWorkAmount !== (Number(target.workAmount) || 0);
+    const paidAtMs = Date.now();
     const updatedEntry: DonationEntry = {
       ...target,
       amount: paidAmount,
       workAmount: paidWorkAmount,
       paid: true,
+      paidAtMs,
       paymentMethod: method,
       paymentRef: paymentRef || undefined,
     };
@@ -857,6 +859,7 @@ export default function App() {
         amount: paidAmount,
         workAmount: paidWorkAmount,
         paid: true,
+        paidAtMs,
         paymentMethod: method,
         paymentRef,
       },
@@ -956,6 +959,7 @@ export default function App() {
       const updated: DonationEntry = {
         ...undoPaidTarget,
         paid: false,
+        paidAtMs: undefined,
         paymentMethod: undefined,
         paymentRef: undefined,
       };
@@ -964,7 +968,7 @@ export default function App() {
       }
       await updateDonationFieldsInFirestore(
         updated.localId,
-        { paid: false, paymentMethod: null, paymentRef: '' },
+        { paid: false, paidAtMs: null, paymentMethod: null, paymentRef: '' },
         updated
       );
       setEntries((prev) =>

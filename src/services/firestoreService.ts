@@ -143,6 +143,14 @@ function toFirestorePayload(entry: DonationEntry, fallbackCreatedAtMs?: number) 
     createdAtMs,
   };
 
+  if (
+    typeof entry.paidAtMs === 'number' &&
+    Number.isFinite(entry.paidAtMs) &&
+    entry.paidAtMs > 0
+  ) {
+    payload.paidAtMs = Math.round(entry.paidAtMs);
+  }
+
   const method = normalizePaymentMethod(entry.paymentMethod);
   if (method) {
     payload.paymentMethod = method;
@@ -171,6 +179,10 @@ function fromFirestoreDoc(docId: string, data: DocumentData): DonationEntry {
     collector: typeof data.collector === 'string' && data.collector ? data.collector : 'কমেটি',
     note: typeof data.note === 'string' ? data.note : '',
     paid: Boolean(data.paid),
+    paidAtMs:
+      typeof data.paidAtMs === 'number' && Number.isFinite(data.paidAtMs) && data.paidAtMs > 0
+        ? data.paidAtMs
+        : undefined,
     paymentMethod: normalizePaymentMethod(data.paymentMethod),
     paymentRef: typeof data.paymentRef === 'string' ? data.paymentRef : undefined,
     syncedToSheet: Boolean(data.syncedToSheet),
@@ -253,7 +265,11 @@ export async function updateDonationFieldsInFirestore(
       | 'paid'
       | 'paymentRef'
       | 'syncedToSheet'
-    > & { rowNumber?: number | null; paymentMethod?: PaymentMethod | null }
+    > & {
+      rowNumber?: number | null;
+      paymentMethod?: PaymentMethod | null;
+      paidAtMs?: number | null;
+    }
   >,
   fallbackEntry?: DonationEntry
 ): Promise<void> {
@@ -281,6 +297,12 @@ export async function updateDonationFieldsInFirestore(
   }
   if (fields.paid !== undefined) {
     sanitized.paid = Boolean(fields.paid);
+  }
+  if (fields.paidAtMs !== undefined) {
+    sanitized.paidAtMs =
+      typeof fields.paidAtMs === 'number' && Number.isFinite(fields.paidAtMs) && fields.paidAtMs > 0
+        ? Math.round(fields.paidAtMs)
+        : null;
   }
   if (fields.paymentMethod !== undefined) {
     sanitized.paymentMethod = normalizePaymentMethod(fields.paymentMethod) ?? null;

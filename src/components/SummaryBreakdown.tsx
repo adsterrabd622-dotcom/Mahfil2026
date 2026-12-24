@@ -13,6 +13,7 @@ import {
   Smartphone,
   Trash2,
   FileDown,
+  CalendarDays,
 } from 'lucide-react';
 import {
   DonationEntry,
@@ -20,7 +21,12 @@ import {
   GroupSummary,
   WalletTransfer,
 } from '../types';
-import { buildGroupSummaries, formatTaka } from '../utils/format';
+import {
+  buildGroupSummaries,
+  computeDailyCollectionSummary,
+  formatTaka,
+  groupPaidEntriesByDate,
+} from '../utils/format';
 
 interface SummaryBreakdownProps {
   entries: DonationEntry[];
@@ -227,6 +233,9 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
 
   const topVillage = villageSummaries[0] || null;
   const topCollector = collectorSummaries[0] || null;
+  const paidOnlyEntries = entries.filter((e) => e.paid);
+  const dailyGroups = groupPaidEntriesByDate(paidOnlyEntries);
+  const dailySummary = computeDailyCollectionSummary(entries);
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -537,6 +546,109 @@ export const SummaryBreakdown: React.FC<SummaryBreakdownProps> = ({
             {topCollector ? formatTaka(topCollector.totalAmount) : 'তথ্য নেই'}
           </p>
         </div>
+      </section>
+
+      {/* Daily Collection Breakdown (Today / Yesterday / By Date) */}
+      <section className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_6px_22px_-8px_rgba(30,58,138,0.08)] p-4 sm:p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900">তারিখ অনুযায়ী আদায়</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                কোন তারিখে কত টাকা আদায় হয়েছে তার পূর্ণ হিসাব
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-slate-500 whitespace-nowrap pt-1">
+            {dailyGroups.length} দিন
+          </span>
+        </div>
+
+        {/* Today & Yesterday Highlight Boxes */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="rounded-xl bg-emerald-50/85 border border-emerald-200/80 p-3">
+            <p className="text-[11px] font-bold text-emerald-700">আজকের আদায়</p>
+            <p className="font-num text-lg sm:text-xl font-extrabold text-emerald-800 mt-0.5">
+              {formatTaka(dailySummary.todayTotal)}
+            </p>
+            <p className="text-[10.5px] text-emerald-700/80 mt-0.5">
+              {dailySummary.todayCount} জন প্রদান করেছেন
+            </p>
+          </div>
+          <div className="rounded-xl bg-indigo-50/75 border border-indigo-200/80 p-3">
+            <p className="text-[11px] font-bold text-indigo-700">গতকালকের আদায়</p>
+            <p className="font-num text-lg sm:text-xl font-extrabold text-indigo-900 mt-0.5">
+              {formatTaka(dailySummary.yesterdayTotal)}
+            </p>
+            <p className="text-[10.5px] text-indigo-700/80 mt-0.5">
+              {dailySummary.yesterdayCount} জন প্রদান করেছেন
+            </p>
+          </div>
+        </div>
+
+        {dailyGroups.length === 0 ? (
+          <p className="py-5 text-sm text-slate-500 text-center">
+            এখনো কোনো পরিশোধিত আদায় নেই।
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {dailyGroups.map((group) => {
+              const parts: string[] = [];
+              if (group.cashTotal > 0) parts.push(`ক্যাশ ${formatTaka(group.cashTotal)}`);
+              if (group.bkashTotal > 0) parts.push(`বিকাশ ${formatTaka(group.bkashTotal)}`);
+              if (group.nagadTotal > 0) parts.push(`নগদ ${formatTaka(group.nagadTotal)}`);
+
+              return (
+                <div
+                  key={group.dateKey}
+                  className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                    group.isToday
+                      ? 'bg-emerald-50/60 border-emerald-200/80'
+                      : group.isYesterday
+                      ? 'bg-indigo-50/50 border-indigo-200/70'
+                      : 'bg-slate-50/70 border-slate-200/70'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-1.5 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900">
+                        {group.label}
+                      </span>
+                      {group.subDate && (
+                        <span className="text-[11px] text-slate-500">
+                          ({group.subDate})
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      <span>{group.entries.length} জন</span>
+                      {parts.length > 0 && (
+                        <>
+                          <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+                          <span className="font-num">{parts.join(' · ')}</span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-num text-sm sm:text-base font-extrabold whitespace-nowrap ${
+                      group.isToday
+                        ? 'text-emerald-700'
+                        : group.isYesterday
+                        ? 'text-indigo-800'
+                        : 'text-slate-900'
+                    }`}
+                  >
+                    {formatTaka(group.totalAmount)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <BreakdownCard

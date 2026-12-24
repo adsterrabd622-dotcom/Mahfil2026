@@ -30,6 +30,7 @@ export interface DonationEntry {
   collector: string;
   note: string;
   paid: boolean;
+  paidAtMs?: number;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
   syncedToSheet: boolean;

@@ -154,3 +154,216 @@ export function exportDonationsToJson(entries: DonationEntry[], fileTitle: strin
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
+
+export interface PaidDateGroup {
+  dateKey: string;
+  label: string;
+  subDate: string;
+  isToday: boolean;
+  isYesterday: boolean;
+  entries: DonationEntry[];
+  totalAmount: number;
+  cashTotal: number;
+  bkashTotal: number;
+  nagadTotal: number;
+}
+
+export interface DailyCollectionSummary {
+  todayKey: string;
+  yesterdayKey: string;
+  todayTotal: number;
+  todayCount: number;
+  yesterdayTotal: number;
+  yesterdayCount: number;
+}
+
+const BN_MONTHS = [
+  'জানুয়ারি',
+  'ফেব্রুয়ারি',
+  'মার্চ',
+  'এপ্রিল',
+  'মে',
+  'জুন',
+  'জুলাই',
+  'আগস্ট',
+  'সেপ্টেম্বর',
+  'অক্টোবর',
+  'নভেম্বর',
+  'ডিসেম্বর',
+] as const;
+
+export function getLocalDateKey(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getTodayAndYesterdayKeys(): { todayKey: string; yesterdayKey: string } {
+  const now = new Date();
+  const todayKey = getLocalDateKey(now.getTime());
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterdayKey = getLocalDateKey(yesterday.getTime());
+  return { todayKey, yesterdayKey };
+}
+
+export function getEntryPaidTimestamp(entry: DonationEntry): number {
+  if (
+    typeof entry.paidAtMs === 'number' &&
+    Number.isFinite(entry.paidAtMs) &&
+    entry.paidAtMs > 0
+  ) {
+    return entry.paidAtMs;
+  }
+  if (
+    typeof entry.createdAtMs === 'number' &&
+    Number.isFinite(entry.createdAtMs) &&
+    entry.createdAtMs > 0
+  ) {
+    return entry.createdAtMs;
+  }
+  if (entry.dateTime) {
+    const parsed = Date.parse(entry.dateTime.replace(/,/g, ''));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+export function formatDateKeyBangla(dateKey: string): string {
+  if (!dateKey || dateKey === 'unknown') return 'তারিখ অজানা';
+  const parts = dateKey.split('-');
+  if (parts.length !== 3) return dateKey;
+  const year = Number(parts[0]);
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (!Number.isFinite(year) || monthIdx < 0 || monthIdx > 11 || !Number.isFinite(day)) {
+    return dateKey;
+  }
+  return `${day} ${BN_MONTHS[monthIdx]} ${year}`;
+}
+
+export function formatFriendlyDateLabel(dateKey: string): {
+  label: string;
+  subDate: string;
+  isToday: boolean;
+  isYesterday: boolean;
+} {
+  if (!dateKey || dateKey === 'unknown') {
+    return {
+      label: 'তারিখ অজানা',
+      subDate: '',
+      isToday: false,
+      isYesterday: false,
+    };
+  }
+  const { todayKey, yesterdayKey } = getTodayAndYesterdayKeys();
+  const formatted = formatDateKeyBangla(dateKey);
+
+  if (dateKey === todayKey) {
+    return { label: 'আজকে', subDate: formatted, isToday: true, isYesterday: false };
+  }
+  if (dateKey === yesterdayKey) {
+    return { label: 'গতকাল', subDate: formatted, isToday: false, isYesterday: true };
+  }
+  return { label: formatted, subDate: '', isToday: false, isYesterday: false };
+}
+
+export function formatPaidDateTimeCompact(entry: DonationEntry): string {
+  const ts = getEntryPaidTimestamp(entry);
+  if (ts <= 0) return entry.dateTime || 'তারিখ নেই';
+  const dateKey = getLocalDateKey(ts);
+  const { label } = formatFriendlyDateLabel(dateKey);
+  const timeStr = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(ts));
+  return `${label}, ${timeStr}`;
+}
+
+export function groupPaidEntriesByDate(paidEntries: DonationEntry[]): PaidDateGroup[] {
+  const map = new Map<string, PaidDateGroup>();
+
+  for (const entry of paidEntries) {
+    const ts = getEntryPaidTimestamp(entry);
+    const dateKey = ts > 0 ? getLocalDateKey(ts) : 'unknown';
+    const rowTotal = entry.amount + (Number(entry.workAmount) || 0);
+
+    let group = map.get(dateKey);
+    if (!group) {
+      const info = formatFriendlyDateLabel(dateKey);
+      group = {
+        dateKey,
+        label: info.label,
+        subDate: info.subDate,
+        isToday: info.isToday,
+        isYesterday: info.isYesterday,
+        entries: [],
+        totalAmount: 0,
+        cashTotal: 0,
+        bkashTotal: 0,
+        nagadTotal: 0,
+      };
+      map.set(dateKey, group);
+    }
+
+    group.entries.push(entry);
+    group.totalAmount += rowTotal;
+    if (entry.paymentMethod === 'bkash') {
+      group.bkashTotal += rowTotal;
+    } else if (entry.paymentMethod === 'nagad') {
+      group.nagadTotal += rowTotal;
+    } else {
+      group.cashTotal += rowTotal;
+    }
+  }
+
+  const groups = Array.from(map.values());
+  groups.sort((a, b) => {
+    if (a.dateKey === 'unknown') return 1;
+    if (b.dateKey === 'unknown') return -1;
+    return b.dateKey.localeCompare(a.dateKey);
+  });
+
+  for (const group of groups) {
+    group.entries.sort((a, b) => getEntryPaidTimestamp(b) - getEntryPaidTimestamp(a));
+  }
+
+  return groups;
+}
+
+export function computeDailyCollectionSummary(
+  entries: DonationEntry[]
+): DailyCollectionSummary {
+  const { todayKey, yesterdayKey } = getTodayAndYesterdayKeys();
+  let todayTotal = 0;
+  let todayCount = 0;
+  let yesterdayTotal = 0;
+  let yesterdayCount = 0;
+
+  for (const entry of entries) {
+    if (!entry.paid) continue;
+    const ts = getEntryPaidTimestamp(entry);
+    if (ts <= 0) continue;
+    const key = getLocalDateKey(ts);
+    const rowTotal = entry.amount + (Number(entry.workAmount) || 0);
+    if (key === todayKey) {
+      todayTotal += rowTotal;
+      todayCount += 1;
+    } else if (key === yesterdayKey) {
+      yesterdayTotal += rowTotal;
+      yesterdayCount += 1;
+    }
+  }
+
+  return {
+    todayKey,
+    yesterdayKey,
+    todayTotal,
+    todayCount,
+    yesterdayTotal,
+    yesterdayCount,
+  };
+}
+
