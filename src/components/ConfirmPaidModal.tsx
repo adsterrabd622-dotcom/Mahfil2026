@@ -8,14 +8,10 @@ import {
   Loader2,
   AlertCircle,
   RotateCcw,
-  CalendarDays,
 } from 'lucide-react';
 import { DonationEntry, PaymentMethod } from '../types';
 import {
-  dateKeyToTimestamp,
-  formatDateKeyBangla,
   formatTaka,
-  getTodayAndYesterdayKeys,
   normalizeDigits,
   parseAmount,
 } from '../utils/format';
@@ -45,11 +41,8 @@ export const ConfirmPaidModal: React.FC<ConfirmPaidModalProps> = ({
   const originalTotal = originalAmount + originalWorkAmount;
   const hasWorkAmount = originalWorkAmount > 0;
 
-  const { todayKey, yesterdayKey } = getTodayAndYesterdayKeys();
-
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [paymentRef, setPaymentRef] = useState('');
-  const [paidDateKey, setPaidDateKey] = useState<string>(todayKey);
   const [amountInput, setAmountInput] = useState<string>(
     originalAmount > 0 ? String(originalAmount) : ''
   );
@@ -65,13 +58,6 @@ export const ConfirmPaidModal: React.FC<ConfirmPaidModalProps> = ({
     parsedAmount !== originalAmount || parsedWorkAmount !== originalWorkAmount;
   const isDigital = method === 'bkash' || method === 'nagad';
 
-  const dateHumanLabel =
-    paidDateKey === todayKey
-      ? `আজকে (${formatDateKeyBangla(todayKey)})`
-      : paidDateKey === yesterdayKey
-      ? `গতকাল (${formatDateKeyBangla(yesterdayKey)})`
-      : formatDateKeyBangla(paidDateKey);
-
   const handleResetAmounts = () => {
     setAmountInput(originalAmount > 0 ? String(originalAmount) : '');
     setWorkAmountInput(originalWorkAmount > 0 ? String(originalWorkAmount) : '');
@@ -84,14 +70,13 @@ export const ConfirmPaidModal: React.FC<ConfirmPaidModalProps> = ({
       return;
     }
     setError(null);
-    const chosenPaidAtMs = dateKeyToTimestamp(paidDateKey || todayKey);
     void onConfirm(
       method,
       method === 'cash' ? '' : paymentRef.trim(),
       openSmsAfter,
       parsedAmount,
       parsedWorkAmount,
-      chosenPaidAtMs
+      Date.now()
     );
   };
 
@@ -242,60 +227,6 @@ export const ConfirmPaidModal: React.FC<ConfirmPaidModalProps> = ({
               <span>{error}</span>
             </div>
           )}
-        </div>
-
-        {/* Confirmation Date Selector (Defaults to Today — never old entry creation date) */}
-        <div className="rounded-xl bg-emerald-50/75 border border-emerald-200/80 p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="paid-date-input"
-              className="text-xs font-bold text-emerald-900 inline-flex items-center gap-1.5"
-            >
-              <CalendarDays className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
-              <span>টাকা নেওয়ার তারিখ</span>
-            </label>
-            <span className="text-[11px] font-bold text-emerald-700 truncate">
-              {dateHumanLabel}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => setPaidDateKey(todayKey)}
-              className={`h-9 px-3 rounded-lg text-xs font-bold border transition-all cursor-pointer shrink-0 ${
-                paidDateKey === todayKey
-                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                  : 'bg-white border-emerald-200 text-emerald-800 hover:bg-emerald-100/70'
-              }`}
-            >
-              আজকে
-            </button>
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => setPaidDateKey(yesterdayKey)}
-              className={`h-9 px-3 rounded-lg text-xs font-bold border transition-all cursor-pointer shrink-0 ${
-                paidDateKey === yesterdayKey
-                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                  : 'bg-white border-emerald-200 text-slate-700 hover:bg-indigo-50'
-              }`}
-            >
-              গতকাল
-            </button>
-            <input
-              id="paid-date-input"
-              type="date"
-              max={todayKey}
-              value={paidDateKey}
-              onChange={(e) => {
-                if (e.target.value) setPaidDateKey(e.target.value);
-              }}
-              disabled={isProcessing}
-              className="flex-1 min-w-0 h-9 px-2.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-white text-slate-800 focus:outline-none focus:border-emerald-600"
-            />
-          </div>
         </div>
 
         {/* Payment Method Options (Cash Default) */}
